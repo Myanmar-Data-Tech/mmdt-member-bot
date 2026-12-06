@@ -141,3 +141,12 @@ def test_welcome_ignored_outside_private_chats():
     update.effective_chat.type = "private"
     asyncio.run(handlers.welcome(update, Mock()))
     update.message.reply_text.assert_awaited_once()
+
+
+def test_slash_date_and_numeric_cells_end_to_end():
+    update, query = make_update(username="slash_fake")
+    run(update, fake_directory())
+    assert sent_text(query) == CANNOT_CONFIRM            # ambiguous 10/11/2026 is not guessed
+    update, query = make_update(username="serial_fake")
+    run(update, fake_directory())
+    assert sent_text(query) == "Your membership expires on 30-Apr-2027."

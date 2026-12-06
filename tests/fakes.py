@@ -17,6 +17,13 @@ ROWS = [
     ["Fake Person Seven", "seven@example.invalid", "2026_04", "same_fake", "01-Nov-2025", "", "30-Apr-2027", "active"],
     ["Fake Person Eight", "eight@example.invalid", "2026_04", "same_fake", "01-Nov-2025", "", "30-Apr-2027", "active"],
     ["Fake Person Nine", "nine@example.invalid", "2026_04", "garbage_fake", "01-Nov-2025", "", "soon", "active"],
+    # Real date cells arrive as serial numbers with UNFORMATTED_VALUE (46507.0 = 2027-04-30).
+    ["Fake Person Ten", "ten@example.invalid", "2026_04", "serial_fake", "01-Nov-2025", "", 46507, "active"],
+    ["Fake Person Eleven", "eleven@example.invalid", "2026_04", "serial_frac_fake", "01-Nov-2025", "", 46507.75, "active"],
+    ["Fake Person Twelve", "twelve@example.invalid", "2026_04", "iso_fake", "01-Nov-2025", "", "2027-04-30T23:59:59Z", "active"],
+    # Ambiguous: 10/11/2026 is 10 Nov or 11 Oct. Must never be guessed.
+    ["Fake Person Thirteen", "thirteen@example.invalid", "2026_04", "slash_fake", "01-Nov-2025", "", "10/11/2026", "active"],
+    ["Fake Person Fourteen", "fourteen@example.invalid", "2026_04", 12345, "01-Nov-2025", "", "30-Apr-2027", "active"],
 ]
 FAKE_PRIVATE_VALUES = [v for row in ROWS for i, v in enumerate(row) if i in (0, 1) and v]
 GID = 2088530015
@@ -49,6 +56,7 @@ class FakeSheetsSession:
         self.fail_with: int | None = None  # status code to return instead of data
         self.metadata_calls = 0
         self.batch_calls: list[list[str]] = []
+        self.batch_params: list[dict] = []
 
     def get(self, url, params=None, timeout=None):
         if self.fail_with:
@@ -56,6 +64,9 @@ class FakeSheetsSession:
         if url.endswith("/values:batchGet"):
             ranges = [v for k, v in params if k == "ranges"]
             self.batch_calls.append(ranges)
+            self.batch_params.append({k: v for k, v in params if k != "ranges"})
+            if any(not r.startswith(f"'{self.title}'!") for r in ranges):
+                return Resp(400)  # like the real API: unknown tab name in a range
             return Resp(200, {"valueRanges": [self._range(r) for r in ranges]})
         self.metadata_calls += 1
         return Resp(200, {"sheets": [{"properties": {"sheetId": self.gid, "title": self.title}}]})
