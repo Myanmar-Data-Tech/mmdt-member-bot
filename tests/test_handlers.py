@@ -29,17 +29,9 @@ def make_update(username="alice_fake", data=EXPIRY_CALLBACK, chat_type="private"
 GROUP = -1001
 
 
-class AlwaysMember:
-    def is_registered_group(self, chat_id):
-        return chat_id == GROUP
-
-    async def is_member(self, user_id):
-        return True
-
-
-def make_context(directory, membership=None):
+def make_context(directory):
     ctx = Mock()
-    ctx.application.bot_data = {"directory": directory, "membership": membership or AlwaysMember()}
+    ctx.application.bot_data = {"directory": directory, "allowed_groups": frozenset({GROUP})}
     return ctx
 
 

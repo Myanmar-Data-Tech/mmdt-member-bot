@@ -1,7 +1,6 @@
-"""Group-members feature: membership check, group/DM behaviour, config. Fakes only."""
+"""Sheet-gated access: who may ask is decided by the Sheet, never by Telegram. Fakes only."""
 import asyncio
 import logging
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -9,55 +8,42 @@ from telegram.ext import ApplicationHandlerStop
 
 import handlers
 from config import Settings, parse_group_ids
-from handlers import NOT_MEMBER
-from membership import NO_TTL, YES_TTL, GroupMembership
-from sheets import MemberDirectory, SheetsClient
+from handlers import NOT_REGISTERED, TRY_LATER
+from sheets import MemberDirectory, SheetsClient, SourceUnavailable
 from tests.fakes import GID, FakeSheetsSession
 
 G1, G2, OTHER = -1001, -1002, -1999
 USER = 42
+DATE_TEXT = "Your membership expires on 30-Apr-2027."
 
 
 class FakeBot:
-    def __init__(self, members=None, fail=None):
-        self.members = members or {}  # (group, user) -> ChatMember-like
-        self.fail = fail
-        self.calls = 0
+    """Any membership call is a failure: the bot must never ask Telegram who is in a group."""
+
+    def __init__(self):
         self.left = []
 
-    async def get_chat_member(self, group, user):
-        self.calls += 1
-        if self.fail:
-            raise self.fail
-        if (group, user) not in self.members:
-            raise RuntimeError("not found")  # like Telegram for unknown users
-        return self.members[(group, user)]
+    async def get_chat_member(self, *args, **kwargs):
+        raise AssertionError("getChatMember must never be called")
+
+    async def get_chat_administrators(self, *args, **kwargs):
+        raise AssertionError("membership lookups must never be made")
 
     async def leave_chat(self, chat_id):
         self.left.append(chat_id)
-
-
-def cm(status, is_member=None):
-    return SimpleNamespace(status=status, is_member=is_member)
-
-
-class Clock:
-    now = 1000.0
-
-    def __call__(self):
-        return self.now
 
 
 def directory():
     return MemberDirectory(SheetsClient(FakeSheetsSession(), "S", GID, sleep=lambda s: None))
 
 
-def make_ctx(bot, clock=None, groups=(G1, G2)):
+def make_ctx(bot=None, groups=(G1, G2), dir_=None):
     ctx = Mock()
-    ctx.bot = bot
+    ctx.bot = bot or FakeBot()
+    ctx.application.bot = ctx.bot
     ctx.application.bot_data = {
-        "directory": directory(),
-        "membership": GroupMembership(bot, groups, clock or Clock()),
+        "directory": dir_ or directory(),
+        "allowed_groups": frozenset(groups),
     }
     return ctx
 
@@ -81,29 +67,51 @@ def replied(update):
     return update.message.reply_text.call_args[0][0]
 
 
-# --- member answered ---------------------------------------------------------------
+# --- who may ask: the Sheet decides -------------------------------------------------
 
-def test_member_in_registered_group_gets_date_as_reply():
+def test_listed_user_in_registered_group_gets_date_as_reply():
     update = message_update(G1, "supergroup")
-    ctx = make_ctx(FakeBot({(G1, USER): cm("member")}))
-    run(handlers.expiry_command(update, ctx))
-    assert replied(update) == "Your membership expires on 30-Apr-2027."
+    run(handlers.expiry_command(update, make_ctx()))
+    assert replied(update) == DATE_TEXT
     assert update.message.reply_text.call_args.kwargs.get("reply_markup") is None
 
 
-def test_member_in_dm_gets_date():
+def test_listed_user_in_dm_gets_date():
     update = message_update(USER, "private")
-    ctx = make_ctx(FakeBot({(G1, USER): cm("administrator")}))
-    run(handlers.expiry_command(update, ctx))
-    assert replied(update) == "Your membership expires on 30-Apr-2027."
+    run(handlers.expiry_command(update, make_ctx()))
+    assert replied(update) == DATE_TEXT
 
 
-def test_creator_and_restricted_member_count_restricted_non_member_does_not():
-    for status, flag, expected in [("creator", None, True), ("restricted", True, True),
-                                   ("restricted", False, False), ("left", None, False),
-                                   ("kicked", None, False)]:
-        ms = GroupMembership(FakeBot({(G1, USER): cm(status, flag)}), [G1], Clock())
-        assert run(ms.is_member(USER)) is expected
+def test_unlisted_user_in_registered_group_gets_not_registered():
+    update = message_update(G1, "supergroup", username="nobody_here")
+    run(handlers.expiry_command(update, make_ctx()))
+    assert replied(update) == NOT_REGISTERED
+
+
+def test_unlisted_user_in_dm_gets_not_registered():
+    update = message_update(USER, "private", username="nobody_here")
+    run(handlers.expiry_command(update, make_ctx()))
+    assert replied(update) == NOT_REGISTERED
+
+
+@pytest.mark.parametrize("chat_id,chat_type", [(G1, "supergroup"), (USER, "private")])
+def test_user_without_username_gets_not_registered_without_lookup(chat_id, chat_type):
+    d = Mock()
+    d.lookup = AsyncMock()
+    update = message_update(chat_id, chat_type, username=None)
+    run(handlers.expiry_command(update, make_ctx(dir_=d)))
+    assert replied(update) == NOT_REGISTERED
+    d.lookup.assert_not_called()
+
+
+@pytest.mark.parametrize("chat_id,chat_type", [(G1, "supergroup"), (USER, "private")])
+def test_sheet_error_gives_try_later(chat_id, chat_type):
+    for exc in (SourceUnavailable("x"), RuntimeError("boom")):
+        d = Mock()
+        d.lookup = AsyncMock(side_effect=exc)
+        update = message_update(chat_id, chat_type)
+        run(handlers.expiry_command(update, make_ctx(dir_=d)))
+        assert replied(update) == TRY_LATER != NOT_REGISTERED
 
 
 def test_group_button_replies_to_message_never_edits_it():
@@ -114,48 +122,44 @@ def test_group_button_replies_to_message_never_edits_it():
     q.from_user.id, q.from_user.username = USER, "alice_fake"
     q.message.chat.type, q.message.chat.id = "supergroup", G1
     q.message.reply_text = AsyncMock()
-    run(handlers.expiry_callback(update, make_ctx(FakeBot({(G1, USER): cm("member")}))))
+    run(handlers.expiry_callback(update, make_ctx()))
     q.edit_message_text.assert_not_called()
-    assert q.message.reply_text.call_args[0][0] == "Your membership expires on 30-Apr-2027."
+    assert q.message.reply_text.call_args[0][0] == DATE_TEXT
 
 
-# --- non-members ------------------------------------------------------------------
-
-def test_non_member_in_dm_is_told_members_only_and_no_lookup():
-    update = message_update(USER, "private")
-    ctx = make_ctx(FakeBot())
-    ctx.application.bot_data["directory"] = Mock()
-    run(handlers.expiry_command(update, ctx))
-    assert replied(update) == "This bot is for MMDT group members only." == NOT_MEMBER
-    ctx.application.bot_data["directory"].lookup.assert_not_called()
-
-
-def test_non_member_dm_text_and_start_also_refused():
-    for fn in (handlers.welcome, handlers.expiry_command):
-        update = message_update(USER, "private")
-        run(fn(update, make_ctx(FakeBot())))
-        assert replied(update) == NOT_MEMBER
+def test_unlisted_user_group_button_gets_not_registered_as_reply():
+    update = Mock()
+    q = update.callback_query
+    q.answer = AsyncMock()
+    q.edit_message_text = AsyncMock()
+    q.from_user.id, q.from_user.username = USER, "nobody_here"
+    q.message.chat.type, q.message.chat.id = "supergroup", G1
+    q.message.reply_text = AsyncMock()
+    run(handlers.expiry_callback(update, make_ctx()))
+    q.edit_message_text.assert_not_called()
+    assert q.message.reply_text.call_args[0][0] == NOT_REGISTERED
 
 
-def test_non_member_in_registered_group_is_ignored_silently():
-    update = message_update(G1, "supergroup")
-    run(handlers.expiry_command(update, make_ctx(FakeBot())))
-    update.message.reply_text.assert_not_called()
-    update = message_update(G1, "supergroup")
-    run(handlers.welcome(update, make_ctx(FakeBot())))
-    update.message.reply_text.assert_not_called()
+def test_welcome_in_registered_group_and_dm_for_anyone():
+    for chat_id, kind in [(G1, "supergroup"), (USER, "private")]:
+        update = message_update(chat_id, kind, username="nobody_here")
+        run(handlers.welcome(update, make_ctx()))
+        assert replied(update) == handlers.WELCOME
 
 
 # --- other groups ------------------------------------------------------------------
 
 def test_unregistered_group_is_ignored_and_bot_leaves():
-    bot = FakeBot({(G1, USER): cm("member")})
+    bot = FakeBot()
     ctx = make_ctx(bot)
     update = message_update(OTHER, "supergroup")
     with pytest.raises(ApplicationHandlerStop):
         run(handlers.guard_groups(update, ctx))
     assert bot.left == [OTHER]
-    assert bot.calls == 0  # no membership lookups for an unregistered group
+    # and the commands themselves stay silent there
+    run(handlers.expiry_command(update, ctx))
+    run(handlers.welcome(update, ctx))
+    update.message.reply_text.assert_not_called()
 
 
 def test_my_chat_member_update_from_unregistered_group_leaves():
@@ -186,62 +190,36 @@ def test_leave_failure_still_stops_processing(caplog):
     assert "RuntimeError" in caplog.text and "-1999" not in caplog.text
 
 
-# --- cache -------------------------------------------------------------------------
+# --- no Telegram membership call anywhere --------------------------------------------
 
-def test_user_who_left_is_refused_after_cache_expiry():
-    bot = FakeBot({(G1, USER): cm("member")})
-    clock = Clock()
-    ms = GroupMembership(bot, [G1], clock)
-    assert run(ms.is_member(USER)) is True
-    del bot.members[(G1, USER)]
-    clock.now += YES_TTL - 1
-    assert run(ms.is_member(USER)) is True  # still cached
-    assert bot.calls == 1
-    clock.now += 2
-    assert run(ms.is_member(USER)) is False  # Telegram asked again
-
-
-def test_no_answer_is_cached_only_30_seconds():
-    bot = FakeBot({(G1, USER): cm("left")})
-    clock = Clock()
-    ms = GroupMembership(bot, [G1], clock)
-    assert run(ms.is_member(USER)) is False
-    bot.members[(G1, USER)] = cm("member")
-    clock.now += NO_TTL - 1
-    assert run(ms.is_member(USER)) is False
-    clock.now += 2
-    assert run(ms.is_member(USER)) is True
+def test_no_get_chat_member_call_on_any_path():
+    """The fake bot raises if getChatMember is touched; every path must stay clean."""
+    bot = FakeBot()
+    ctx = make_ctx(bot)
+    for chat_id, kind, name in [(G1, "supergroup", "alice_fake"), (G1, "supergroup", "nobody"),
+                                (USER, "private", "alice_fake"), (USER, "private", None),
+                                (OTHER, "supergroup", "alice_fake")]:
+        for fn in (handlers.expiry_command, handlers.welcome):
+            update = message_update(chat_id, kind, username=name)
+            run(fn(update, ctx))
+    assert bot.left == []
 
 
-# --- errors ------------------------------------------------------------------------
+def test_no_membership_module_or_message_remains():
+    import importlib.util
+    assert importlib.util.find_spec("membership") is None
+    assert not hasattr(handlers, "NOT_MEMBER")
 
-def test_telegram_error_fails_closed_and_logs_class_only(caplog):
-    bot = FakeBot(fail=ConnectionError("https://api.telegram.org/bot123:TOKEN/x -1001 alice_fake"))
-    ms = GroupMembership(bot, [G1], Clock())
-    with caplog.at_level(logging.INFO):
-        assert run(ms.is_member(USER)) is False
-    assert "ConnectionError" in caplog.text
-    for secret in ("TOKEN", "-1001", "alice_fake", str(USER)):
+
+def test_logs_contain_no_usernames_or_ids(caplog):
+    d = Mock()
+    d.lookup = AsyncMock(side_effect=RuntimeError("alice_fake 42 -1001"))
+    with caplog.at_level(logging.DEBUG):
+        run(handlers.expiry_command(message_update(G1, "supergroup"), make_ctx(dir_=d)))
+        run(handlers.expiry_command(message_update(USER, "private"), make_ctx()))
+    assert "RuntimeError" in caplog.text
+    for secret in ("alice_fake", "-1001", "30-Apr-2027"):
         assert secret not in caplog.text
-    bot.fail = None
-    bot.members[(G1, USER)] = cm("member")
-    assert run(ms.is_member(USER)) is True  # errors are not cached
-
-
-def test_error_in_dm_gives_members_only_message_not_a_date():
-    update = message_update(USER, "private")
-    run(handlers.expiry_command(update, make_ctx(FakeBot(fail=TimeoutError()))))
-    assert replied(update) == NOT_MEMBER
-
-
-# --- multiple groups ---------------------------------------------------------------
-
-def test_member_of_second_group_only_is_accepted():
-    bot = FakeBot({(G2, USER): cm("member")})
-    assert run(GroupMembership(bot, [G1, G2], Clock()).is_member(USER)) is True
-    update = message_update(G1, "supergroup")
-    run(handlers.expiry_command(update, make_ctx(FakeBot({(G2, USER): cm("member")}))))
-    assert replied(update) == "Your membership expires on 30-Apr-2027."
 
 
 # --- config ------------------------------------------------------------------------
