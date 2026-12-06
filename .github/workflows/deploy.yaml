@@ -36,6 +36,13 @@ jobs:
       TOKEN_SECRET_VERSION: ${{ vars.TOKEN_SECRET_VERSION || '1' }}
       WEBHOOK_SECRET_VERSION: ${{ vars.WEBHOOK_SECRET_VERSION || '1' }}
     steps:
+      - name: Require the ALLOWED_GROUP_IDS variable
+        run: |
+          if [ -z "${ALLOWED_GROUP_IDS// }" ]; then
+            echo "::error::GitHub Actions variable ALLOWED_GROUP_IDS is empty or not set. Set it (Settings > Secrets and variables > Actions > Variables) to the registered group ids, then re-run."
+            exit 1
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

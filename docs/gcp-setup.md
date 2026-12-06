@@ -133,9 +133,11 @@ export ALLOWED_GROUP_IDS=-1001234567890   # comma-separated chat ids of the regi
     | `RUNTIME_SERVICE_ACCOUNT` | `$RUNTIME_SA_EMAIL` |
     | `GCP_WIF_PROVIDER` | `$WIF_PROVIDER` |
     | `SHEET_ID` / `SHEET_GID` | values above |
-    | `ALLOWED_GROUP_IDS` | comma-separated ids of the registered private groups, e.g. `-1001234567890,-1009876543210` (required; the service will not start without it). Get an id by opening the group in web.telegram.org: `#-1234567890` in the URL means `-1001234567890`. Not secret. |
+    | `ALLOWED_GROUP_IDS` | comma-separated ids of the registered private groups, e.g. `-1001234567890,-1009876543210` (required; the service will not start without it). Get an id by opening the group in web.telegram.org: `#-2474907607` in the URL means `-1002474907607`. Not secret. |
 
-    After adding a group: add the bot to it, update this variable, redeploy, and re-run `set_webhook.py set` (step 15's command) so `my_chat_member` updates are delivered. The bot leaves any group not in the list.
+    After adding a group: add the bot to it **as an administrator with no extra rights** (Telegram only guarantees `getChatMember` for other users when the bot is an admin; if it is not, the bot fails closed and every user gets the members-only refusal), update this variable, redeploy, and re-run `set_webhook.py set` (step 15's command) so `my_chat_member` updates are delivered. The bot leaves any group not in the list.
+
+    A wrong `ALLOWED_GROUP_IDS` value, or a group later upgraded to a supergroup (it gets a new id), makes the bot treat that group as unregistered and leave it; an admin must re-add it. Add the new id to the variable before or right after upgrading a group. The deploy fails early with a clear message if the variable is empty.
 
     Optional `TOKEN_SECRET_VERSION` / `WEBHOOK_SECRET_VERSION` (default `1`) when you rotate. Direct WIF with Cloud Run and Artifact Registry is expected to work but is untested here; if the first CI run fails at auth or push, tell me the error before widening anything.
 
@@ -153,7 +155,7 @@ export ALLOWED_GROUP_IDS=-1001234567890   # comma-separated chat ids of the regi
     TELEGRAM_WEBHOOK_SECRET="$(gcloud secrets versions access latest --secret=telegram-webhook-secret)" \
       python scripts/set_webhook.py set "$URL/telegram"
     ```
-    The script prints no secrets: `url set: True`, pending updates, last error. Pending updates drain within seconds (Telegram holds them up to 24 h; none are dropped). Then smoke test with your own account: `/start`, tap **My expiry** (and `/expiry` in a registered group); an account in none of the registered groups gets "This bot is for MMDT group members only." in DM; a username not in the Sheet gets the "not registered" message; `curl -i -X POST "$URL/telegram"` returns 403.
+    The script prints no secrets: `url set: True`, pending updates, last error. Pending updates drain within seconds (Telegram holds them up to 24 h; none are dropped). Then smoke test with your own account: `/start`, tap **My expiry** (and `/expiry` in a registered group; if the bot is not an administrator there, it fails closed: you get no answer in the group and the members-only refusal in DM); an account in none of the registered groups gets "This bot is for MMDT group members only." in DM; a username not in the Sheet gets the "not registered" message; `curl -i -X POST "$URL/telegram"` returns 403.
 
 16. **Rollback.**
     - Bad revision: `gcloud run services update-traffic "$SERVICE" --region "$REGION" --to-revisions=PREVIOUS_REVISION=100`.

@@ -14,11 +14,15 @@ Telegram bot for MMDT members. One action: **My expiry**. The bot looks up the s
 
 ### Registering a group (Khine)
 
-1. Add the bot to the private group (no BotFather change needed; privacy mode on is enough, `/expiry` and the button still reach it).
-2. Get the group's chat id: open the group in [web.telegram.org](https://web.telegram.org/k/); the number in the URL (for example `#-1234567890`) becomes `-100` + that number for supergroups (`-1001234567890`). There is no `/chatid` command on purpose, because the bot refuses to start without the list.
+1. Add the bot to the private group **as an administrator, with no extra rights** (turn every permission off). Telegram only guarantees `getChatMember` for other users when the bot is an admin. If the bot is not an admin, it fails closed: every user gets the members-only refusal. No BotFather change is needed; privacy mode on is enough, `/expiry` and the button still reach it.
+2. Get the group's chat id: open the group in [web.telegram.org](https://web.telegram.org/k/); the number in the URL (for example `#-2474907607`) becomes `-100` + that number for supergroups (`-1002474907607`). There is no `/chatid` command on purpose, because the bot refuses to start without the list.
 3. GitHub → Settings → Secrets and variables → Actions → Variables: set `ALLOWED_GROUP_IDS` (add the new id after a comma).
 4. Redeploy (re-run the Deploy workflow or push to main).
 5. Re-run `python scripts/set_webhook.py set "$URL/telegram"` once, so Telegram also sends `my_chat_member` updates (needed for the bot to notice being added to an unregistered group and leave).
+
+Warnings:
+- A wrong `ALLOWED_GROUP_IDS` value, or a group that is later upgraded to a supergroup (it gets a new id), makes the bot treat that group as unregistered and **leave it**; an admin must then re-add it (as administrator). Add the new id to the variable before or right after upgrading a group, and redeploy.
+- Smoke test after setting up a group: send `/expiry` as a member in the group and expect your date; if nothing comes back or DM says "members only", check that the bot is an administrator and the id is right.
 
 ## Develop
 
