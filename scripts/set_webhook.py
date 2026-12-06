@@ -13,7 +13,7 @@ import sys
 
 import requests
 
-ALLOWED_UPDATES = ["message", "callback_query"]
+ALLOWED_UPDATES = ["message", "callback_query", "my_chat_member"]
 
 
 def call(token: str, method: str, payload: dict | None = None) -> dict:
