@@ -1,0 +1,5 @@
+python-telegram-bot==22.7
+starlette==1.10.0
+uvicorn==0.55.0
+google-auth==2.63.3
+requests==2.34.2
