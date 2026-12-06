@@ -114,11 +114,17 @@ def test_only_the_exact_constant_callback_is_routed():
     app = Application.builder().token("1:fake").updater(None).build()
     handlers.register(app)
     cb = [h for h in app.handlers[0] if isinstance(h, CallbackQueryHandler)]
-    assert len(cb) == 1
-    pat = cb[0].pattern
-    assert pat.match(EXPIRY_CALLBACK)
-    for hostile in ["expiry_bob", "renew_yes_bob", "menu_subscription", "xexpiry", "expiry "]:
-        assert not pat.match(hostile)
+    assert len(cb) == 2
+    by_callback = {h.callback.__name__: h.pattern for h in cb}
+    for name, constant in (("expiry_callback", EXPIRY_CALLBACK),
+                           ("points_callback", handlers.POINTS_CALLBACK)):
+        pat = by_callback[name]
+        assert pat.match(constant)
+        for hostile in [constant + "_bob", "renew_yes_bob", "menu_subscription", "x" + constant,
+                        constant + " ", constant + ":bob_fake"]:
+            assert not pat.match(hostile)
+    assert not by_callback["expiry_callback"].match(handlers.POINTS_CALLBACK)
+    assert not by_callback["points_callback"].match(EXPIRY_CALLBACK)
 
 
 def test_unregistered_group_button_is_silent_and_no_lookup_happens():

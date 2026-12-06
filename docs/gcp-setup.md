@@ -6,14 +6,16 @@ What this deploys: one Cloud Run service (webhook), one runtime service account 
 
 Sharing the file to the service account as Viewer exposes **every tab and column** (names, emails, status) to anything that runs as that account. The bot's code mitigates this but cannot remove it:
 
-- it requests only the header row and the `tele_name` and `expired_date` columns, found by header name, for the one tab (resolved from the gid);
-- it keeps only username → date in memory and never returns or logs other columns, usernames or dates.
+- it requests only the header row and the `tele_name`, `expired_date` and `mem_points` columns, found by header name, for the one tab (resolved from the gid);
+- it keeps only username → (date, points) in memory and never returns or logs other columns, usernames, dates or points.
+
+The expected header row is `id | full_name | email | cohort_id | tele_name | country | first_joined_date | latest_renew_date | expired_date | status | mem_points` (order is free; names must match, each exactly once).
 
 Anyone who can push to `main` can change that code or read the secrets, so treat write access to this repo as access to the member data. The safer alternative (a separate bot-only sheet fed by `IMPORTRANGE`) was declined for this release; it is a small change later.
 
 ## Accepted risk: access is by username in the Sheet
 
-Who may ask is decided only by the sender's Telegram username in the `tele_name` column, not by group membership (so the bot needs no admin rights). Therefore a person who takes over a former member's @username, or a person still listed in the Sheet who has left the group, can still read that row's expiry date (the date only, never a name, email or status). The admin team keeps the Sheet correct.
+Who may ask is decided only by the sender's Telegram username in the `tele_name` column, not by group membership (so the bot needs no admin rights). Therefore a person who takes over a former member's @username, or a person still listed in the Sheet who has left the group, can still read that row's expiry date and points (those two values only, never a name, email or status). The admin team keeps the Sheet correct.
 
 ## Values used below
 
@@ -136,7 +138,7 @@ export ALLOWED_GROUP_IDS=-1001234567890   # comma-separated chat ids of the regi
     | `CLOUD_RUN_SERVICE` | `mmdt-member-bot` |
     | `RUNTIME_SERVICE_ACCOUNT` | `$RUNTIME_SA_EMAIL` |
     | `GCP_WIF_PROVIDER` | `$WIF_PROVIDER` |
-    | `SHEET_ID` / `SHEET_GID` | values above |
+    | `SHEET_ID` / `SHEET_GID` | values above (Actions **variables**, not secrets; see "Switching to a new sheet") |
     | `ALLOWED_GROUP_IDS` | comma-separated ids of the registered private groups, e.g. `-1001234567890,-1009876543210` (required; the service will not start without it). Get an id by opening the group in web.telegram.org: `#-2474907607` in the URL means `-1002474907607`. Not secret. |
 
     After adding a group: add the bot to it as a normal member (**no admin rights needed**; the bot never asks Telegram who is in a group), update this variable, redeploy, and re-run `set_webhook.py set` (step 15's command) so `my_chat_member` updates are delivered. The bot leaves any group not in the list.
@@ -159,13 +161,23 @@ export ALLOWED_GROUP_IDS=-1001234567890   # comma-separated chat ids of the regi
     TELEGRAM_WEBHOOK_SECRET="$(gcloud secrets versions access latest --secret=telegram-webhook-secret)" \
       python scripts/set_webhook.py set "$URL/telegram"
     ```
-    The script prints no secrets: `url set: True`, pending updates, last error. Pending updates drain within seconds (Telegram holds them up to 24 h; none are dropped). Then smoke test with your own account: `/start`, tap **My expiry** (and `/expiry` in a registered group: no admin rights are needed, and a listed user gets the date as a reply); a username not in the Sheet, or an account without a Telegram username, gets the "not registered" message, in a group and in DM; `curl -i -X POST "$URL/telegram"` returns 403.
+    The script prints no secrets: `url set: True`, pending updates, last error. Pending updates drain within seconds (Telegram holds them up to 24 h; none are dropped). Then smoke test with your own account: `/start`, tap **My expiry** and **My MMDT point** (and `/expiry` and `/points` in a registered group: no admin rights are needed, and a listed user gets the answer as a reply); a username not in the Sheet, or an account without a Telegram username, gets the "not registered" message, in a group and in DM; `curl -i -X POST "$URL/telegram"` returns 403.
 
 16. **Rollback.**
     - Bad revision: `gcloud run services update-traffic "$SERVICE" --region "$REGION" --to-revisions=PREVIOUS_REVISION=100`.
     - Back to fly: `python scripts/set_webhook.py delete` (same env as step 15, token only), then `fly scale count 1 -a mmdt-bot-snowy-surf-4320`. Keep the fly app and its secrets for 14 days.
 
 17. **Retire fly** after 14 clean days: `fly apps destroy mmdt-bot-snowy-surf-4320`, revoke the fly token and delete `FLY_API_TOKEN` in the old repo's GitHub secrets, and remove the fly deploy workflow there so nothing can redeploy it. Then rotate the bot token (BotFather → `/revoke`, add a new secret version, set `TOKEN_SECRET_VERSION`, redeploy, rerun `set_webhook.py set`).
+
+## Switching to a new sheet
+
+No code change is needed; the sheet is configuration only.
+
+1. GitHub → Settings → Secrets and variables → Actions → Variables: set `SHEET_ID` (the long id in the sheet URL) and `SHEET_GID` (the number after `gid=` in the URL of the tab; it probably differs from the old sheet).
+2. Open the new sheet → Share → add the runtime service account (`$RUNTIME_SA_EMAIL`) as **Viewer**. Untick "Notify", and do not turn on link sharing.
+3. Redeploy so Cloud Run picks up the variables: merging to `main` does it, or re-run the **Deploy to Cloud Run** workflow when only variables changed.
+
+Until the sheet is shared, users get "Sorry, we cannot check right now. Please try again later." (a 403 or 404 in the logs). The first row must have the headers listed above, including `mem_points`.
 
 ## Local check with fake data
 

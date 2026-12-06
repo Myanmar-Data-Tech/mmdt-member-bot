@@ -4,9 +4,9 @@ from datetime import date
 
 import pytest
 
-from sheets import (Ambiguous, Found, MemberDirectory, NoDate, NotRegistered,
-                    SheetsClient, SourceUnavailable, column_letter, normalize_username,
-                    parse_date)
+from sheets import (Ambiguous, Found, MemberDirectory, NoDate, NoPoints, NotRegistered,
+                    PointsFound, SheetsClient, SourceUnavailable, column_letter,
+                    normalize_username, parse_date, parse_points)
 from tests.fakes import FAKE_PRIVATE_VALUES, GID, HEADER, FakeSheetsSession
 
 
@@ -95,10 +95,11 @@ def test_header_problems_are_unavailable_never_not_registered(bad_header):
 
 
 def test_columns_are_found_by_name_not_position():
-    header = ["status", "expired_date", "Tele Name".replace(" ", "_").upper(), "email"]
-    rows = [["active", "30-Apr-2027", "moved_fake", "x@example.invalid"]]
+    header = ["mem_points", "status", "expired_date", "Tele Name".replace(" ", "_").upper(), "email"]
+    rows = [[7, "active", "30-Apr-2027", "moved_fake", "x@example.invalid"]]
     _, d = make(FakeSheetsSession(header=header, rows=rows))
     assert lookup(d, "moved_fake") == Found(date(2027, 4, 30))
+    assert asyncio.run(d.lookup_points("moved_fake")) == PointsFound(7.0)
 
 
 def test_empty_sheet_is_unavailable():
@@ -118,16 +119,76 @@ def test_column_letters():
 
 
 # --- only the two columns are requested; nothing private is logged --------
-def test_only_header_and_two_columns_requested_and_nothing_private_logged(caplog):
+def test_only_header_and_three_columns_requested_and_nothing_private_logged(caplog):
     session, d = make()
     with caplog.at_level(logging.DEBUG):
         lookup(d, "alice_fake")
         lookup(d, "nobody_here")
-    for ranges in session.batch_calls:  # FakeSheetsSession also asserts the shape
-        assert [r.split("!")[1] for r in ranges][-2:] == ["D:D", "G:G"] or ranges == ["'members'!1:1"]
+        asyncio.run(d.lookup_points("alice_fake"))
+    assert session.batch_calls
+    for ranges in session.batch_calls:  # FakeSheetsSession also asserts single columns only
+        assert [r.split("!")[1] for r in ranges] in (["1:1"], ["1:1", "E:E", "I:I", "K:K"])
     text = caplog.text
-    for private in FAKE_PRIVATE_VALUES + ["alice_fake", "30-Apr-2027", "nobody_here"]:
+    for private in FAKE_PRIVATE_VALUES + ["alice_fake", "30-Apr-2027", "nobody_here", "19.0"]:
         assert private not in text
+
+
+# --- mem_points -------------------------------------------------------------
+@pytest.mark.parametrize("value,expected", [
+    (19.0, 19.0), (19, 19.0), (1, 1.0), (1.5, 1.5), (0, 0.0),
+    ("19.0", 19.0), ("1", 1.0), (" 2.5 ", 2.5), ("1.50", 1.5), ("0", 0.0),
+    ("", None), ("   ", None), (None, None), ("lots", None), ("NaN", None), ("nan", None),
+    ("inf", None), ("-inf", None), ("-3", None), ("1_0", None), ("1e3", None), ("1,5", None),
+    (float("nan"), None), (float("inf"), None), (float("-inf"), None), (-1, None), (-0.5, None),
+    (True, None), (False, None), ([], None), ({}, None),
+])
+def test_parse_points(value, expected):
+    assert parse_points(value) == expected
+
+
+@pytest.mark.parametrize("name,expected", [
+    ("alice_fake", PointsFound(19.0)),          # number cell
+    ("@ALICE_FAKE", PointsFound(19.0)),         # case-insensitive, leading @
+    ("  bob_fake ", PointsFound(1.0)),          # text "1.0", sheet has mixed case
+    ("carol_fake", PointsFound(1.5)),
+    ("one_fake", PointsFound(1.0)),
+    ("iso_fake", PointsFound(19.0)),            # text "19.0"
+    ("serial_frac_fake", PointsFound(2.5)),     # text with spaces
+    ("zero_fake", PointsFound(0.0)),
+    ("same_fake", PointsFound(3.0)),            # duplicate rows, number and text, same value
+    ("12345", NoPoints()),         # text "inf"
+    ("dave_fake", NoPoints()),                  # empty
+    ("ws_pts_fake", NoPoints()), ("garbage_fake", NoPoints()), ("nan_fake", NoPoints()),
+    ("inf_fake", NoPoints()), ("neg_fake", NoPoints()), ("nan_text_fake", NoPoints()),
+    ("slash_fake", NoPoints()), ("bool_fake", NoPoints()),
+    ("dupe_pts_fake", Ambiguous()),             # same date, different points, differing case
+    ("dupe_fake", Ambiguous()),
+    ("nobody_here", NotRegistered()), (None, NotRegistered()), ("", NotRegistered()),
+])
+def test_lookup_points(name, expected):
+    _, d = make()
+    assert asyncio.run(d.lookup_points(name)) == expected
+
+
+def test_duplicate_rows_with_different_points_do_not_break_expiry():
+    _, d = make()
+    assert lookup(d, "dupe_pts_fake") == Found(date(2027, 4, 30))   # dates agree
+
+
+def test_new_header_order_and_moved_columns_still_work():
+    shuffled = ["mem_points", "tele_name", "status", "expired_date", "id"]
+    rows = [[19.0, "Moved_Fake", "active", "30-Apr-2027", 1]]
+    session, d = make(FakeSheetsSession(header=shuffled, rows=rows))
+    assert asyncio.run(d.lookup_points("moved_fake")) == PointsFound(19.0)
+    assert [r.split("!")[1] for r in session.batch_calls[-1]] == ["1:1", "B:B", "D:D", "A:A"]
+
+
+def test_missing_points_column_is_unavailable():
+    header = [h for h in HEADER if h != "mem_points"]
+    rows = [r[:-1] for r in FakeSheetsSession().rows]
+    _, d = make(FakeSheetsSession(header=header, rows=rows))
+    with pytest.raises(SourceUnavailable):
+        asyncio.run(d.lookup_points("alice_fake"))
 
 
 # --- cache, quota, resilience --------------------------------------------
@@ -295,7 +356,7 @@ def test_header_problem_then_moved_column_recovers():
     session.rows = [[""] + r for r in good_rows]
     clock.now += 16
     assert lookup(d, "alice_fake") == Found(date(2027, 4, 30))
-    assert d._client._cols == (4, 7)
+    assert d._client._cols == (5, 9, 11)
 
 
 def test_unknown_gid_clears_title_cache():

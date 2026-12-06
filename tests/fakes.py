@@ -3,29 +3,52 @@ from __future__ import annotations
 
 import re
 
-HEADER = ["full_name", "email", "cohort_id", "tele_name", "first_joined_date",
-          "latest_renew_date", "expired_date", "status"]
+HEADER = ["id", "full_name", "email", "cohort_id", "tele_name", "country", "first_joined_date",
+          "latest_renew_date", "expired_date", "status", "mem_points"]
+
+NAN = float("nan")
+INF = float("inf")
+
+
+def _row(n, name, tele, expired, points, cohort="2026_04"):
+    return [n, name, f"person{n}@example.invalid", cohort, tele, "Fakeland", "01-Nov-2025", "",
+            expired, "active", points]
+
 
 # Fake members. Names and emails exist only to prove they never leave the fake server.
 ROWS = [
-    ["Fake Person One", "one@example.invalid", "2026_04", "alice_fake", "01-Nov-2025", "", "30-Apr-2027", "active"],
-    ["Fake Person Two", "two@example.invalid", "2026_04", "Bob_Fake", "01-Nov-2025", "", "2026-10-31", "active"],
-    ["Fake Person Three", "three@example.invalid", "2026_04", "carol_fake", "01-Nov-2025", "", "", "active"],
-    ["Fake Person Four", "four@example.invalid", "2026_04", "dave_fake", "01-Nov-2025", "", "1-Oct-2026", "active"],
-    ["Fake Person Five", "five@example.invalid", "2026_04", "dupe_fake", "01-Nov-2025", "", "30-Apr-2027", "active"],
-    ["Fake Person Six", "six@example.invalid", "2026_10", "dupe_fake", "01-Nov-2025", "", "31-Oct-2027", "active"],
-    ["Fake Person Seven", "seven@example.invalid", "2026_04", "same_fake", "01-Nov-2025", "", "30-Apr-2027", "active"],
-    ["Fake Person Eight", "eight@example.invalid", "2026_04", "same_fake", "01-Nov-2025", "", "30-Apr-2027", "active"],
-    ["Fake Person Nine", "nine@example.invalid", "2026_04", "garbage_fake", "01-Nov-2025", "", "soon", "active"],
+    _row(1, "Fake Person One", "alice_fake", "30-Apr-2027", 19.0),
+    _row(2, "Fake Person Two", "Bob_Fake", "2026-10-31", "1.0"),
+    _row(3, "Fake Person Three", "carol_fake", "", 1.5),
+    _row(4, "Fake Person Four", "dave_fake", "1-Oct-2026", ""),
+    _row(5, "Fake Person Five", "dupe_fake", "30-Apr-2027", 5.0),
+    _row(6, "Fake Person Six", "dupe_fake", "31-Oct-2027", 6.0, "2026_10"),
+    _row(7, "Fake Person Seven", "same_fake", "30-Apr-2027", 3.0),
+    _row(8, "Fake Person Eight", "same_fake", "30-Apr-2027", "3.0"),
+    _row(9, "Fake Person Nine", "garbage_fake", "soon", "lots"),
     # Real date cells arrive as serial numbers with UNFORMATTED_VALUE (46507.0 = 2027-04-30).
-    ["Fake Person Ten", "ten@example.invalid", "2026_04", "serial_fake", "01-Nov-2025", "", 46507, "active"],
-    ["Fake Person Eleven", "eleven@example.invalid", "2026_04", "serial_frac_fake", "01-Nov-2025", "", 46507.75, "active"],
-    ["Fake Person Twelve", "twelve@example.invalid", "2026_04", "iso_fake", "01-Nov-2025", "", "2027-04-30T23:59:59Z", "active"],
+    _row(10, "Fake Person Ten", "serial_fake", 46507, 7),
+    _row(11, "Fake Person Eleven", "serial_frac_fake", 46507.75, " 2.5 "),
+    _row(12, "Fake Person Twelve", "iso_fake", "2027-04-30T23:59:59Z", "19.0"),
     # Ambiguous: 10/11/2026 is 10 Nov or 11 Oct. Must never be guessed.
-    ["Fake Person Thirteen", "thirteen@example.invalid", "2026_04", "slash_fake", "01-Nov-2025", "", "10/11/2026", "active"],
-    ["Fake Person Fourteen", "fourteen@example.invalid", "2026_04", 12345, "01-Nov-2025", "", "30-Apr-2027", "active"],
+    _row(13, "Fake Person Thirteen", "slash_fake", "10/11/2026", -4),
+    _row(14, "Fake Person Fourteen", 12345, "30-Apr-2027", "inf"),
+    # Same date, different points on two rows.
+    _row(15, "Fake Person Fifteen", "dupe_pts_fake", "30-Apr-2027", 10.0),
+    _row(16, "Fake Person Sixteen", "Dupe_Pts_Fake", "30-Apr-2027", 11.0),
+    _row(17, "Fake Person Seventeen", "ws_pts_fake", "30-Apr-2027", "   "),
+    _row(18, "Fake Person Eighteen", "nan_fake", "30-Apr-2027", NAN),
+    _row(19, "Fake Person Nineteen", "inf_fake", "30-Apr-2027", INF),
+    _row(20, "Fake Person Twenty", "neg_fake", "30-Apr-2027", "-3"),
+    _row(21, "Fake Person TwentyOne", "nan_text_fake", "30-Apr-2027", "NaN"),
+    _row(22, "Fake Person TwentyTwo", "zero_fake", "30-Apr-2027", 0),
+    _row(23, "Fake Person TwentyThree", "one_fake", "30-Apr-2027", 1.0),
+    _row(24, "Fake Person TwentyFour", "past_fake", "10-Mar-2025", 4.0),
+    _row(25, "Fake Person TwentyFive", "bool_fake", "30-Apr-2027", True),
+    _row(26, "Fake Person TwentySix", "text_dec_fake", "30-Apr-2027", "1.50"),
 ]
-FAKE_PRIVATE_VALUES = [v for row in ROWS for i, v in enumerate(row) if i in (0, 1) and v]
+# Names and emails of the fake members (must never appear in replies or logs).
+FAKE_PRIVATE_VALUES = [v for row in ROWS for i, v in enumerate(row) if i in (1, 2) and v]
 GID = 2088530015
 TITLE = "members"
 
