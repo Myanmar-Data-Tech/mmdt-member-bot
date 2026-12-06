@@ -1,0 +1,166 @@
+# GCP setup, cutover and rollback (done by Khine, in order)
+
+What this deploys: one Cloud Run service (webhook), one runtime service account with **no project roles**, secrets in Secret Manager, deploys from GitHub Actions through Workload Identity Federation (no keys).
+
+## Accepted risk: the Sheet is the master members sheet
+
+Sharing the file to the service account as Viewer exposes **every tab and column** (names, emails, status) to anything that runs as that account. The bot's code mitigates this but cannot remove it:
+
+- it requests only the header row and the `tele_name` and `expired_date` columns, found by header name, for the one tab (resolved from the gid);
+- it keeps only username → date in memory and never returns or logs other columns, usernames or dates.
+
+Anyone who can push to `main` can change that code or read the secrets, so treat write access to this repo as access to the member data. The safer alternative (a separate bot-only sheet fed by `IMPORTRANGE`) was declined for this release; it is a small change later.
+
+## Values used below
+
+```bash
+export PROJECT_ID=mmdt-member-bot            # pick a globally unique id if taken
+export REGION=asia-northeast1
+export SERVICE=mmdt-member-bot
+export AR_REPO=mmdt-member-bot
+export RUNTIME_SA=mmdt-bot-run
+export RUNTIME_SA_EMAIL="$RUNTIME_SA@$PROJECT_ID.iam.gserviceaccount.com"
+export GH_REPO=Myanmar-Data-Tech/mmdt-member-bot
+export GH_REPO_ID=1485346245                 # looked up with `gh api repos/$GH_REPO --jq .id`
+export GH_OWNER_ID=197290155
+export SHEET_ID=1dizzFhXAk3HLJ5thbOpg6V-6WhqJbScae7JIJOIDhu4
+export SHEET_GID=2088530015
+```
+
+## Steps
+
+1. **Project and billing.** Create the project and link a billing account (console: Billing → Link, or below). Free tier covers expected usage (about USD 0 to 1 a month).
+   ```bash
+   gcloud projects create "$PROJECT_ID"
+   gcloud billing accounts list                       # note ACCOUNT_ID
+   gcloud billing projects link "$PROJECT_ID" --billing-account=ACCOUNT_ID
+   gcloud config set project "$PROJECT_ID"
+   export PROJECT_NUMBER=$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')
+   ```
+
+2. **Budget alert (do this before deploying).** Alerts only; they do not cap spend. The real limit is `--max-instances 1`.
+   ```bash
+   gcloud services enable billingbudgets.googleapis.com
+   gcloud billing budgets create --billing-account=ACCOUNT_ID --display-name=mmdt-member-bot \
+     --budget-amount=5USD --filter-projects="projects/$PROJECT_ID" \
+     --threshold-rule=percent=0.5 --threshold-rule=percent=0.9 --threshold-rule=percent=1.0 \
+     --threshold-rule=percent=1.0,basis=forecasted-spend
+   ```
+   (If a flag is rejected, run `gcloud billing budgets create --help` or create it in the console: Billing → Budgets.)
+
+3. **Enable APIs.**
+   ```bash
+   gcloud services enable run.googleapis.com artifactregistry.googleapis.com \
+     secretmanager.googleapis.com sheets.googleapis.com iam.googleapis.com \
+     iamcredentials.googleapis.com sts.googleapis.com
+   ```
+
+4. **Runtime service account (no project roles).**
+   ```bash
+   gcloud iam service-accounts create "$RUNTIME_SA" --display-name="mmdt member bot runtime"
+   ```
+
+5. **Artifact Registry** (keep only recent images to stay in the free 0.5 GB).
+   ```bash
+   gcloud artifacts repositories create "$AR_REPO" --repository-format=docker --location="$REGION"
+   gcloud artifacts repositories set-cleanup-policies "$AR_REPO" --location="$REGION" --policy=<(echo '[{"name":"keep-3","action":{"type":"Keep"},"mostRecentVersions":{"keepCount":3}}]')
+   ```
+   (Cleanup policy is optional; skip it if the command complains.)
+
+6. **Secrets.** Type the bot token at the hidden prompt; it is never echoed or stored in shell history.
+   ```bash
+   read -rs -p "Bot token: " TOKEN; echo
+   printf %s "$TOKEN" | gcloud secrets create telegram-bot-token --data-file=-; unset TOKEN
+   openssl rand -hex 32 | gcloud secrets create telegram-webhook-secret --data-file=-
+   for s in telegram-bot-token telegram-webhook-secret; do
+     gcloud secrets add-iam-policy-binding "$s" \
+       --member="serviceAccount:$RUNTIME_SA_EMAIL" --role=roles/secretmanager.secretAccessor
+   done
+   ```
+
+7. **Share the Sheet.** Open the Sheet → Share → add `$RUNTIME_SA_EMAIL` as **Viewer** (untick "Notify"). Do not turn on link sharing. If the Sheet belongs to a Google Workspace domain that blocks sharing outside it, an admin must allow it.
+
+8. **Workload Identity Federation (restricted to this repo, `main`, push, `deploy.yaml`).**
+   ```bash
+   gcloud iam workload-identity-pools create github --location=global --display-name="GitHub Actions"
+   gcloud iam workload-identity-pools providers create-oidc mmdt-member-bot \
+     --location=global --workload-identity-pool=github \
+     --issuer-uri="https://token.actions.githubusercontent.com" \
+     --attribute-mapping="google.subject=assertion.sub,attribute.repository_id=assertion.repository_id,attribute.repository_owner_id=assertion.repository_owner_id,attribute.ref=assertion.ref,attribute.event_name=assertion.event_name,attribute.workflow_ref=assertion.workflow_ref" \
+     --attribute-condition="assertion.repository_id=='$GH_REPO_ID' && assertion.repository_owner_id=='$GH_OWNER_ID' && assertion.ref=='refs/heads/main' && assertion.event_name=='push' && assertion.workflow_ref=='$GH_REPO/.github/workflows/deploy.yaml@refs/heads/main'"
+   export WIF_PROVIDER="projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/providers/mmdt-member-bot"
+   export PRINCIPAL="principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/attribute.repository_id/$GH_REPO_ID"
+   ```
+
+9. **Deployer roles (least privilege).**
+   ```bash
+   gcloud artifacts repositories add-iam-policy-binding "$AR_REPO" --location="$REGION" \
+     --member="$PRINCIPAL" --role=roles/artifactregistry.writer
+   gcloud iam service-accounts add-iam-policy-binding "$RUNTIME_SA_EMAIL" \
+     --member="$PRINCIPAL" --role=roles/iam.serviceAccountUser
+   # run.developer is bound on the service itself, after step 10 creates it (step 11).
+   ```
+
+10. **First deploy by hand** (CI cannot create the service; this also needs Docker running; `--platform` matters on Apple silicon).
+    ```bash
+    gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+    IMAGE="$REGION-docker.pkg.dev/$PROJECT_ID/$AR_REPO/bot:first"
+    docker build --platform linux/amd64 -t "$IMAGE" . && docker push "$IMAGE"
+    gcloud run deploy "$SERVICE" --region "$REGION" --image "$IMAGE" \
+      --service-account "$RUNTIME_SA_EMAIL" \
+      --set-secrets "TELEGRAM_BOT_TOKEN=telegram-bot-token:1,TELEGRAM_WEBHOOK_SECRET=telegram-webhook-secret:1" \
+      --set-env-vars "SHEET_ID=$SHEET_ID,SHEET_GID=$SHEET_GID" \
+      --min-instances 0 --max-instances 1 --cpu 1 --memory 512Mi --concurrency 20 --timeout 60 \
+      --allow-unauthenticated
+    ```
+    `--allow-unauthenticated` is required: Telegram cannot send Google credentials, so the secret header is the only gate. If an organisation policy blocks `allUsers`, use `--no-invoker-iam-check` instead. The service is idle until step 14.
+
+11. **Let CI deploy new revisions.**
+    ```bash
+    gcloud run services add-iam-policy-binding "$SERVICE" --region "$REGION" \
+      --member="$PRINCIPAL" --role=roles/run.developer
+    ```
+
+12. **GitHub → Settings → Secrets and variables → Actions → Variables** (variables, not secrets; none is sensitive):
+
+    | Variable | Value |
+    |---|---|
+    | `GCP_PROJECT_ID` | `$PROJECT_ID` |
+    | `GCP_REGION` | `asia-northeast1` |
+    | `GCP_AR_REPO` | `mmdt-member-bot` |
+    | `CLOUD_RUN_SERVICE` | `mmdt-member-bot` |
+    | `RUNTIME_SERVICE_ACCOUNT` | `$RUNTIME_SA_EMAIL` |
+    | `GCP_WIF_PROVIDER` | `$WIF_PROVIDER` |
+    | `SHEET_ID` / `SHEET_GID` | values above |
+
+    Optional `TOKEN_SECRET_VERSION` / `WEBHOOK_SECRET_VERSION` (default `1`) when you rotate. Direct WIF with Cloud Run and Artifact Registry is expected to work but is untested here; if the first CI run fails at auth or push, tell me the error before widening anything.
+
+13. **Check Sheet access (optional, local).** Proves the service account can read the tab before any user does; a `sheet refreshed: N usernames` log line later shows the same in Cloud Run. Needs `roles/iam.serviceAccountTokenCreator` on the runtime account for you:
+    `gcloud auth application-default login --impersonate-service-account="$RUNTIME_SA_EMAIL" --scopes=https://www.googleapis.com/auth/spreadsheets.readonly,https://www.googleapis.com/auth/cloud-platform`
+    A 403 or 404 from the bot later means step 7 is wrong.
+
+14. **Staging first (recommended).** Create a second bot in BotFather (`/newbot`), then repeat steps 6 and 10 with names `staging-*` and service `mmdt-member-bot-staging`, pointing at a **copy of the Sheet with fake rows** shared to the same service account. Register its webhook with step 15's command using its own token and secret. Do not point the production token at staging.
+
+15. **Cutover (about 5 minutes, quiet hour).** One bot token must have one consumer; the old fly bot polls with the same token, and starting polling deletes any webhook.
+    ```bash
+    fly scale count 0 -a mmdt-bot-snowy-surf-4320          # stop the old bot; confirm with: fly status -a mmdt-bot-snowy-surf-4320
+    URL=$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)')
+    TELEGRAM_BOT_TOKEN="$(gcloud secrets versions access latest --secret=telegram-bot-token)" \
+    TELEGRAM_WEBHOOK_SECRET="$(gcloud secrets versions access latest --secret=telegram-webhook-secret)" \
+      python scripts/set_webhook.py set "$URL/telegram"
+    ```
+    The script prints no secrets: `url set: True`, pending updates, last error. Pending updates drain within seconds (Telegram holds them up to 24 h; none are dropped). Then smoke test with your own account: `/start`, tap **My expiry**; a username not in the Sheet gets the "not registered" message; `curl -i -X POST "$URL/telegram"` returns 403.
+
+16. **Rollback.**
+    - Bad revision: `gcloud run services update-traffic "$SERVICE" --region "$REGION" --to-revisions=PREVIOUS_REVISION=100`.
+    - Back to fly: `python scripts/set_webhook.py delete` (same env as step 15, token only), then `fly scale count 1 -a mmdt-bot-snowy-surf-4320`. Keep the fly app and its secrets for 14 days.
+
+17. **Retire fly** after 14 clean days: `fly apps destroy mmdt-bot-snowy-surf-4320`, revoke the fly token and delete `FLY_API_TOKEN` in the old repo's GitHub secrets, and remove the fly deploy workflow there so nothing can redeploy it. Then rotate the bot token (BotFather → `/revoke`, add a new secret version, set `TOKEN_SECRET_VERSION`, redeploy, rerun `set_webhook.py set`).
+
+## Local check with fake data
+
+```bash
+python -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt
+python -m pytest -q
+python scripts/demo_lookup.py alice_fake     # offline, fake data only
+```
