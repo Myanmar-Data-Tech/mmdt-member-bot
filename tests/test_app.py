@@ -136,6 +136,7 @@ def test_app_never_registers_the_webhook():
 def test_settings_validation_names_the_variable_but_not_values(monkeypatch, env, problem):
     for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_WEBHOOK_SECRET", "SHEET_ID", "SHEET_GID"):
         monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("ALLOWED_GROUP_IDS", "-1001")
     for k, v in env.items():
         monkeypatch.setenv(k, v)
     with pytest.raises(RuntimeError) as err:

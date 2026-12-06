@@ -16,16 +16,30 @@ def make_update(username="alice_fake", data=EXPIRY_CALLBACK, chat_type="private"
     query.answer = AsyncMock()
     query.edit_message_text = AsyncMock()
     query.from_user.username = username
+    query.from_user.id = 42
     query.message = Mock() if message else None
     if message:
         query.message.chat.type = chat_type
+        query.message.chat.id = 1 if chat_type == "private" else GROUP
+        query.message.reply_text = AsyncMock()
     update.callback_query = query
     return update, query
 
 
-def make_context(directory):
+GROUP = -1001
+
+
+class AlwaysMember:
+    def is_registered_group(self, chat_id):
+        return chat_id == GROUP
+
+    async def is_member(self, user_id):
+        return True
+
+
+def make_context(directory, membership=None):
     ctx = Mock()
-    ctx.application.bot_data = {"directory": directory}
+    ctx.application.bot_data = {"directory": directory, "membership": membership or AlwaysMember()}
     return ctx
 
 
@@ -115,13 +129,14 @@ def test_only_the_exact_constant_callback_is_routed():
         assert not pat.match(hostile)
 
 
-def test_group_chat_button_is_refused_and_no_lookup_happens():
+def test_unregistered_group_button_is_silent_and_no_lookup_happens():
     directory = Mock()
     update, query = make_update(chat_type="supergroup")
+    query.message.chat.id = -999
     run(update, directory)
     directory.lookup.assert_not_called()
     query.edit_message_text.assert_not_called()
-    assert query.answer.call_args.kwargs.get("show_alert") is True
+    query.message.reply_text.assert_not_called()
 
 
 def test_inaccessible_message_is_refused():
@@ -132,14 +147,16 @@ def test_inaccessible_message_is_refused():
     query.edit_message_text.assert_not_called()
 
 
-def test_welcome_ignored_outside_private_chats():
+def test_welcome_ignored_in_unregistered_group_but_sent_in_private():
     update = Mock()
     update.effective_chat.type = "group"
+    update.effective_chat.id = -999
     update.message.reply_text = AsyncMock()
-    asyncio.run(handlers.welcome(update, Mock()))
+    ctx = make_context(Mock())
+    asyncio.run(handlers.welcome(update, ctx))
     update.message.reply_text.assert_not_called()
     update.effective_chat.type = "private"
-    asyncio.run(handlers.welcome(update, Mock()))
+    asyncio.run(handlers.welcome(update, ctx))
     update.message.reply_text.assert_awaited_once()
 
 

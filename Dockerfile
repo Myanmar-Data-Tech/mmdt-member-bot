@@ -6,7 +6,7 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --upgrade pip && pip install -r requirements.txt
 
-COPY app.py config.py handlers.py logging_utils.py sheets.py ./
+COPY app.py config.py handlers.py logging_utils.py membership.py sheets.py ./
 
 RUN useradd --system --uid 10001 --no-create-home appuser
 USER appuser

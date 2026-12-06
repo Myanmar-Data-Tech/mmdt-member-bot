@@ -15,13 +15,15 @@ class Settings:
     webhook_secret: str
     sheet_id: str
     sheet_gid: int
+    allowed_group_ids: tuple = ()  # registered private groups; from_env guarantees non-empty
     cache_ttl: float = 60.0  # seconds a snapshot is served without refetching
     stale_max: float = 900.0  # seconds a stale snapshot may be served if refresh fails
     max_body_bytes: int = 64 * 1024
 
     @classmethod
     def from_env(cls) -> "Settings":
-        required = ("TELEGRAM_BOT_TOKEN", "TELEGRAM_WEBHOOK_SECRET", "SHEET_ID", "SHEET_GID")
+        required = ("TELEGRAM_BOT_TOKEN", "TELEGRAM_WEBHOOK_SECRET", "SHEET_ID", "SHEET_GID",
+                    "ALLOWED_GROUP_IDS")
         missing = [name for name in required if not os.environ.get(name, "").strip()]
         if missing:
             # Names only, never values.
@@ -40,4 +42,22 @@ class Settings:
             webhook_secret=secret,
             sheet_id=os.environ["SHEET_ID"].strip(),
             sheet_gid=gid,
+            allowed_group_ids=parse_group_ids(os.environ["ALLOWED_GROUP_IDS"]),
         )
+
+
+def parse_group_ids(raw: str) -> tuple:
+    """Comma-separated integer chat ids. Any empty or non-integer item fails startup.
+
+    The message never echoes the value.
+    """
+    parts = [p.strip() for p in raw.split(",")]
+    try:
+        ids = tuple(int(p) for p in parts)  # int("") raises, so empty items are rejected
+    except ValueError as exc:
+        raise RuntimeError(
+            "ALLOWED_GROUP_IDS must be comma-separated integer chat ids, with no empty items"
+        ) from exc
+    if not ids or len(set(ids)) != len(ids):
+        raise RuntimeError("ALLOWED_GROUP_IDS must be non-empty and contain no duplicates")
+    return ids

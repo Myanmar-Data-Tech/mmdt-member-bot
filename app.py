@@ -23,6 +23,7 @@ from telegram.ext import Application
 import handlers
 import logging_utils
 from config import Settings
+from membership import GroupMembership
 from sheets import MemberDirectory, adc_client
 
 log = logging.getLogger("mmdt_bot.app")
@@ -61,6 +62,9 @@ def create_app(
             stale_max=settings.stale_max,
         )
     application.bot_data["directory"] = directory
+    application.bot_data["membership"] = GroupMembership(
+        application.bot, settings.allowed_group_ids
+    )
     handlers.register(application)
     recent = RecentIds()
     expected = settings.webhook_secret.encode()
