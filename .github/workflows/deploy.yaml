@@ -1,0 +1,67 @@
+name: Deploy to Cloud Run
+
+# Runs only on push to main, after the tests pass. Authenticates with direct Workload
+# Identity Federation (no keys). The provider only accepts this repo, this branch,
+# push events and this workflow file; see docs/gcp-setup.md step 8.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      REGION: ${{ vars.GCP_REGION }}
+      AR_REPO: ${{ vars.GCP_AR_REPO }}
+      SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}
+      RUNTIME_SA: ${{ vars.RUNTIME_SERVICE_ACCOUNT }}
+      SHEET_ID: ${{ vars.SHEET_ID }}
+      SHEET_GID: ${{ vars.SHEET_GID }}
+      TOKEN_SECRET_VERSION: ${{ vars.TOKEN_SECRET_VERSION || '1' }}
+      WEBHOOK_SECRET_VERSION: ${{ vars.WEBHOOK_SECRET_VERSION || '1' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Build and push image
+        run: |
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${AR_REPO}/bot:${GITHUB_SHA}"
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
+          echo "IMAGE_REF=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")" >> "$GITHUB_ENV"
+
+      - name: Deploy by digest
+        run: |
+          gcloud run deploy "$SERVICE" \
+            --project "$PROJECT_ID" --region "$REGION" \
+            --image "$IMAGE_REF" \
+            --service-account "$RUNTIME_SA" \
+            --set-secrets "TELEGRAM_BOT_TOKEN=telegram-bot-token:${TOKEN_SECRET_VERSION},TELEGRAM_WEBHOOK_SECRET=telegram-webhook-secret:${WEBHOOK_SECRET_VERSION}" \
+            --set-env-vars "SHEET_ID=${SHEET_ID},SHEET_GID=${SHEET_GID}" \
+            --min-instances 0 --max-instances 1 \
+            --cpu 1 --memory 512Mi --concurrency 20 --timeout 60 \
+            --quiet
