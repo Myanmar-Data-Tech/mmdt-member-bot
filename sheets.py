@@ -1,9 +1,10 @@
 """Read-only access to the members Google Sheet.
 
 Exposure note: the sheet is the master members sheet, so a Viewer share exposes every
-column. This module therefore (a) requests only the header row, the `tele_name` column
-and the `expired_date` column, found by header name, (b) keeps only username -> date in
-memory, and (c) never logs usernames, dates, or response bodies.
+column. This module therefore (a) requests only the header row and the `tele_name`,
+`expired_date` and `mem_points` columns, found by header name, (b) keeps only
+username -> (date, points) in memory, and (c) never logs usernames, dates, points or
+response bodies.
 """
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ import asyncio
 import logging
 import math
 import random
+import re
 import time
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -22,6 +24,8 @@ SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly"
 API = "https://sheets.googleapis.com/v4/spreadsheets"
 COL_USER = "tele_name"
 COL_EXPIRY = "expired_date"
+COL_POINTS = "mem_points"
+_WANTED = (COL_USER, COL_EXPIRY, COL_POINTS)
 _RETRY_STATUS = {429, 500, 502, 503, 504}
 
 
@@ -54,6 +58,40 @@ class Ambiguous:  # same username on several rows with different expired_date
 
 
 Result = Found | NotRegistered | NoDate | Ambiguous
+
+
+@dataclass(frozen=True)
+class PointsFound:
+    points: float  # finite and >= 0
+
+
+@dataclass(frozen=True)
+class NoPoints:  # registered, but mem_points is blank or not a valid number
+    pass
+
+
+PointsResult = PointsFound | NotRegistered | NoPoints | Ambiguous
+
+_NUMBER_TEXT = re.compile(r"\d+(\.\d+)?")
+
+
+def parse_points(value: Any) -> Optional[float]:
+    """mem_points cell: a number or numeric text such as "19.0". Else None.
+
+    Blank, non-numeric text, booleans, NaN/inf and negative values are None.
+    """
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        number = float(value)
+    elif isinstance(value, str):
+        s = value.strip()
+        if not _NUMBER_TEXT.fullmatch(s):
+            return None
+        number = float(s)
+    else:
+        return None
+    return number if math.isfinite(number) and number >= 0 else None
 
 
 def _text(value: Any) -> str:
@@ -145,7 +183,7 @@ class SheetsClient:
         self._timeout = timeout
         self._sleep = sleep
         self._title: Optional[str] = None
-        self._cols: Optional[tuple[int, int]] = None
+        self._cols: Optional[tuple[int, int, int]] = None
 
     # -- HTTP -------------------------------------------------------------
     def _get(self, url: str, params) -> dict:
@@ -196,11 +234,11 @@ class SheetsClient:
         raise SourceUnavailable("tab with the configured gid not found")
 
     @staticmethod
-    def _find_columns(header_row: list[Any]) -> tuple[int, int]:
+    def _find_columns(header_row: list[Any]) -> tuple[int, int, int]:
         names = [_normalize_header(c) for c in header_row]
         found = {}
         missing = []
-        for wanted in (COL_USER, COL_EXPIRY):
+        for wanted in _WANTED:
             hits = [i for i, n in enumerate(names) if n == wanted]
             if len(hits) != 1:
                 missing.append(wanted)  # missing or duplicated; only our own names logged
@@ -208,11 +246,13 @@ class SheetsClient:
                 found[wanted] = hits[0]
         if missing:
             raise HeaderError("header problem for: " + ", ".join(missing))
-        return found[COL_USER], found[COL_EXPIRY]
+        return found[COL_USER], found[COL_EXPIRY], found[COL_POINTS]
 
     # -- snapshot ----------------------------------------------------------
-    def fetch(self) -> dict[str, list[Optional[date]]]:
-        """One batchGet: header row + the two needed columns. Returns username -> dates.
+    def fetch(self) -> dict[str, list[tuple[Optional[date], Optional[float]]]]:
+        """One batchGet: header row + the three needed columns.
+
+        Returns username -> [(expiry date, points)] with one entry per row.
 
         Any failure forgets the cached tab title and column positions, so a renamed tab
         or moved column is re-resolved by the next refresh instead of failing forever.
@@ -224,17 +264,15 @@ class SheetsClient:
             self._cols = None
             raise
 
-    def _fetch(self) -> dict[str, list[Optional[date]]]:
+    def _fetch(self) -> dict[str, list[tuple[Optional[date], Optional[float]]]]:
         title = self._resolve_title()
         q = _quote_title(title)
         if self._cols is None:  # first use: learn column positions from the header only
             header = self._batch_get([f"{q}!1:1"])[0]
             self._cols = self._find_columns(header[0] if header else [])
         for _ in range(2):
-            u, e = self._cols
-            header, users, expiries = self._batch_get(
-                [f"{q}!1:1", f"{q}!{column_letter(u)}:{column_letter(u)}",
-                 f"{q}!{column_letter(e)}:{column_letter(e)}"]
+            header, users, expiries, points = self._batch_get(
+                [f"{q}!1:1"] + [f"{q}!{column_letter(c)}:{column_letter(c)}" for c in self._cols]
             )
             now_cols = self._find_columns(header[0] if header else [])
             if now_cols == self._cols:
@@ -246,12 +284,14 @@ class SheetsClient:
         def cell(rows: list[list[Any]], i: int) -> Any:
             return rows[i][0] if i < len(rows) and rows[i] else ""
 
-        snapshot: dict[str, list[Optional[date]]] = {}
-        total = max(len(users), len(expiries))
+        snapshot: dict[str, list[tuple[Optional[date], Optional[float]]]] = {}
+        total = max(len(users), len(expiries), len(points))
         for i in range(1, total):  # row 0 is the header
             key = normalize_username(cell(users, i))
             if key:
-                snapshot.setdefault(key, []).append(parse_date(cell(expiries, i)))
+                snapshot.setdefault(key, []).append(
+                    (parse_date(cell(expiries, i)), parse_points(cell(points, i)))
+                )
         if not snapshot:
             raise SourceUnavailable("sheet has no member rows")
         log.info("sheet refreshed: %d usernames", len(snapshot))
@@ -321,14 +361,28 @@ class MemberDirectory:
             self._snapshot, self._at = snap, self._clock()
             return snap
 
-    async def lookup(self, username: Optional[str]) -> Result:
+    async def _rows(self, username: Optional[str], field: int) -> Optional[list]:
+        """The sender's values for one field (0 = date, 1 = points); None if not listed."""
         key = normalize_username(username)
         if not key:
-            return NotRegistered()
+            return None
         rows = (await self._snapshot_now()).get(key)
-        if not rows:
+        return [r[field] for r in rows] if rows else None
+
+    async def lookup(self, username: Optional[str]) -> Result:
+        values = await self._rows(username, 0)
+        if values is None:
             return NotRegistered()
-        if len(set(rows)) > 1:
-            log.warning("ambiguous member rows: count=%d", len(rows))  # no identifiers
+        if len(set(values)) > 1:
+            log.warning("ambiguous member rows: count=%d", len(values))  # no identifiers
             return Ambiguous()
-        return NoDate() if rows[0] is None else Found(rows[0])
+        return NoDate() if values[0] is None else Found(values[0])
+
+    async def lookup_points(self, username: Optional[str]) -> PointsResult:
+        values = await self._rows(username, 1)
+        if values is None:
+            return NotRegistered()
+        if len(set(values)) > 1:
+            log.warning("ambiguous member rows: count=%d", len(values))  # no identifiers
+            return Ambiguous()
+        return NoPoints() if values[0] is None else PointsFound(values[0])
