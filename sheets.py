@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import random
 import time
 from dataclasses import dataclass
-from datetime import date, datetime
-from typing import Callable, Optional
+from datetime import date, datetime, timedelta
+from typing import Any, Callable, Optional
 
 log = logging.getLogger("mmdt_bot.sheets")
 
@@ -55,23 +56,51 @@ class Ambiguous:  # same username on several rows with different expired_date
 Result = Found | NotRegistered | NoDate | Ambiguous
 
 
-def normalize_username(value: Optional[str]) -> str:
-    s = (value or "").strip()
+def _text(value: Any) -> str:
+    """Cell value -> str. UNFORMATTED_VALUE can return numbers and booleans."""
+    if value is None or isinstance(value, bool):
+        return ""
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
+def normalize_username(value: Any) -> str:
+    s = _text(value).strip()
     if s.startswith("@"):
         s = s[1:].strip()
     return s.casefold()
 
 
-def _normalize_header(cell: str) -> str:
-    return "_".join((cell or "").strip().lower().split())
+def _normalize_header(cell: Any) -> str:
+    return "_".join(_text(cell).strip().lower().split())
 
 
 _DATE_FORMATS = ("%d-%b-%Y", "%d-%B-%Y", "%Y-%m-%d")
+_SERIAL_EPOCH = date(1899, 12, 30)  # Google Sheets / Excel serial day 0
 
 
-def parse_date(text: Optional[str]) -> Optional[date]:
-    """DD-Mon-YYYY (web app format) or ISO 8601; None when blank or unreadable."""
-    s = (text or "").strip()
+def _from_serial(value: float) -> Optional[date]:
+    if not math.isfinite(value) or value < 0 or value > 80000:
+        return None
+    d = _SERIAL_EPOCH + timedelta(days=int(value))  # integer part only
+    return d if 2000 <= d.year <= 2100 else None
+
+
+def parse_date(value: Any) -> Optional[date]:
+    """A date cell: serial number (real date cells), DD-Mon-YYYY or ISO 8601 text.
+
+    Anything else (blank, slash dates such as 10/11/2026 which are ambiguous, words,
+    booleans, out-of-range serials) is None, which the bot answers with the admin-contact
+    message. Numeric strings are not treated as serials.
+    """
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return _from_serial(float(value))
+    if not isinstance(value, str):
+        return None
+    s = value.strip()
     if not s:
         return None
     for fmt in _DATE_FORMATS:
@@ -139,8 +168,12 @@ class SheetsClient:
                 self._sleep(0.5 + random.random())
         raise SourceUnavailable(last)
 
-    def _batch_get(self, ranges: list[str]) -> list[list[list[str]]]:
-        params = [("ranges", r) for r in ranges] + [("majorDimension", "ROWS")]
+    def _batch_get(self, ranges: list[str]) -> list[list[list[Any]]]:
+        params = [("ranges", r) for r in ranges] + [
+            ("majorDimension", "ROWS"),
+            ("valueRenderOption", "UNFORMATTED_VALUE"),  # real date cells arrive as serials
+            ("dateTimeRenderOption", "SERIAL_NUMBER"),
+        ]
         data = self._get(f"{API}/{self._sheet_id}/values:batchGet", params)
         out = [vr.get("values", []) for vr in data.get("valueRanges", [])]
         if len(out) != len(ranges):
@@ -163,7 +196,7 @@ class SheetsClient:
         raise SourceUnavailable("tab with the configured gid not found")
 
     @staticmethod
-    def _find_columns(header_row: list[str]) -> tuple[int, int]:
+    def _find_columns(header_row: list[Any]) -> tuple[int, int]:
         names = [_normalize_header(c) for c in header_row]
         found = {}
         missing = []
@@ -179,7 +212,19 @@ class SheetsClient:
 
     # -- snapshot ----------------------------------------------------------
     def fetch(self) -> dict[str, list[Optional[date]]]:
-        """One batchGet: header row + the two needed columns. Returns username -> dates."""
+        """One batchGet: header row + the two needed columns. Returns username -> dates.
+
+        Any failure forgets the cached tab title and column positions, so a renamed tab
+        or moved column is re-resolved by the next refresh instead of failing forever.
+        """
+        try:
+            return self._fetch()
+        except SourceUnavailable:
+            self._title = None
+            self._cols = None
+            raise
+
+    def _fetch(self) -> dict[str, list[Optional[date]]]:
         title = self._resolve_title()
         q = _quote_title(title)
         if self._cols is None:  # first use: learn column positions from the header only
@@ -198,7 +243,7 @@ class SheetsClient:
         else:
             raise SourceUnavailable("columns moved during refresh")
 
-        def cell(rows: list[list[str]], i: int) -> str:
+        def cell(rows: list[list[Any]], i: int) -> Any:
             return rows[i][0] if i < len(rows) and rows[i] else ""
 
         snapshot: dict[str, list[Optional[date]]] = {}
