@@ -3,8 +3,9 @@
 Safety choices:
 - The username used for the lookup always comes from the Telegram sender
   (`query.from_user`), never from callback data. The callback data is a constant.
-- Only members of a registered group are answered (see membership.py). Non-members get a
-  fixed refusal in DM and silence in groups. Groups not in ALLOWED_GROUP_IDS are left.
+- Who may ask is decided by the Sheet (the sender's username in `tele_name`), not by
+  Telegram group membership, so the bot needs no admin rights. Groups not in
+  ALLOWED_GROUP_IDS are ignored and left (a plain id lookup, no Telegram call).
 - Nothing about users (names, dates, ids) is logged.
 """
 from __future__ import annotations
@@ -34,7 +35,6 @@ WELCOME = "Welcome to the MMDT Member Bot. Tap the button below to see when your
 NOT_REGISTERED = "Your Telegram name is not registered. Please reach out to the admin team."
 CANNOT_CONFIRM = "We could not confirm your expiry date. Please reach out to the admin team."
 TRY_LATER = "Sorry, we cannot check right now. Please try again later."
-NOT_MEMBER = "This bot is for MMDT group members only."
 
 
 def keyboard() -> InlineKeyboardMarkup:
@@ -51,13 +51,17 @@ def reply_for(result: Result) -> str:
     return CANNOT_CONFIRM  # NoDate and Ambiguous: do not guess
 
 
+def _is_registered_group(context: ContextTypes.DEFAULT_TYPE, chat_id) -> bool:
+    return chat_id in context.application.bot_data["allowed_groups"]
+
+
 def _chat_kind(context: ContextTypes.DEFAULT_TYPE, chat) -> str:
     """'private', 'group' (registered group) or 'other' (anything we must not answer in)."""
     if chat is None:
         return "other"
     if chat.type == "private":
         return "private"
-    if context.application.bot_data["membership"].is_registered_group(chat.id):
+    if _is_registered_group(context, chat.id):
         return "group"
     return "other"
 
@@ -75,12 +79,9 @@ async def _lookup_text(context: ContextTypes.DEFAULT_TYPE, username) -> str:
 
 
 async def _text_for(update: Update, context: ContextTypes.DEFAULT_TYPE, chat, user, lookup: bool):
-    """Text to send, or None to stay silent (non-members in groups, unknown chats)."""
-    kind = _chat_kind(context, chat)
-    if kind == "other" or user is None:
+    """Text to send, or None to stay silent (unregistered groups, unknown chats)."""
+    if _chat_kind(context, chat) == "other" or user is None:
         return None
-    if not await context.application.bot_data["membership"].is_member(user.id):
-        return NOT_MEMBER if kind == "private" else None
     return await _lookup_text(context, user.username) if lookup else WELCOME
 
 
@@ -133,7 +134,7 @@ async def guard_groups(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     chat = update.effective_chat
     if chat is None or chat.type == "private":
         return
-    if context.application.bot_data["membership"].is_registered_group(chat.id):
+    if _is_registered_group(context, chat.id):
         return
     try:
         await context.bot.leave_chat(chat.id)
