@@ -1,0 +1,143 @@
+import asyncio
+from datetime import date
+from unittest.mock import AsyncMock, Mock
+
+import handlers
+from handlers import (CANNOT_CONFIRM, EXPIRY_CALLBACK, NOT_REGISTERED, TRY_LATER,
+                      expiry_callback, reply_for)
+from sheets import (Ambiguous, Found, MemberDirectory, NoDate, NotRegistered,
+                    SheetsClient, SourceUnavailable)
+from tests.fakes import FAKE_PRIVATE_VALUES, GID, FakeSheetsSession
+
+
+def make_update(username="alice_fake", data=EXPIRY_CALLBACK, chat_type="private", message=True):
+    update, query = Mock(), Mock()
+    query.data = data
+    query.answer = AsyncMock()
+    query.edit_message_text = AsyncMock()
+    query.from_user.username = username
+    query.message = Mock() if message else None
+    if message:
+        query.message.chat.type = chat_type
+    update.callback_query = query
+    return update, query
+
+
+def make_context(directory):
+    ctx = Mock()
+    ctx.application.bot_data = {"directory": directory}
+    return ctx
+
+
+def fake_directory():
+    client = SheetsClient(FakeSheetsSession(), "S", GID, sleep=lambda s: None)
+    return MemberDirectory(client)
+
+
+def run(update, directory):
+    asyncio.run(expiry_callback(update, make_context(directory)))
+
+
+def sent_text(query):
+    return query.edit_message_text.call_args[0][0]
+
+
+def test_reply_contains_only_the_date():
+    update, query = make_update()
+    run(update, fake_directory())
+    assert sent_text(query) == "Your membership expires on 30-Apr-2027."
+    text = sent_text(query)
+    for private in FAKE_PRIVATE_VALUES + ["alice_fake", "active", "2026_04", "01-Nov-2025"]:
+        assert private not in text
+
+
+def test_not_registered_reply_text():
+    update, query = make_update(username="nobody_here")
+    run(update, fake_directory())
+    assert sent_text(query) == "Your Telegram name is not registered. Please reach out to the admin team."
+
+
+def test_user_without_telegram_username_gets_not_registered():
+    update, query = make_update(username=None)
+    directory = Mock()
+    run(update, directory)
+    assert sent_text(query) == NOT_REGISTERED
+    directory.lookup.assert_not_called()
+
+
+def test_sheet_problem_says_try_later_not_not_registered():
+    directory = Mock()
+    directory.lookup = AsyncMock(side_effect=SourceUnavailable("x"))
+    update, query = make_update()
+    run(update, directory)
+    assert sent_text(query) == TRY_LATER != NOT_REGISTERED
+    directory.lookup = AsyncMock(side_effect=RuntimeError("boom"))
+    update, query = make_update()
+    run(update, directory)
+    assert sent_text(query) == TRY_LATER
+
+
+def test_duplicate_and_blank_date_reply_admin_contact_without_data():
+    update, query = make_update(username="dupe_fake")
+    run(update, fake_directory())
+    assert sent_text(query) == CANNOT_CONFIRM
+    assert "2027" not in sent_text(query)
+    update, query = make_update(username="carol_fake")
+    run(update, fake_directory())
+    assert sent_text(query) == CANNOT_CONFIRM
+
+
+def test_reply_for_every_result_type():
+    assert "01-Oct-2026" in reply_for(Found(date(2026, 10, 1)))
+    assert reply_for(NotRegistered()) == NOT_REGISTERED
+    assert reply_for(NoDate()) == reply_for(Ambiguous()) == CANNOT_CONFIRM
+
+
+def test_callback_data_can_never_select_another_users_data():
+    """The lookup key is the sender's username, whatever the callback data says."""
+    directory = Mock()
+    directory.lookup = AsyncMock(return_value=NotRegistered())
+    for hostile in ["expiry_bob_fake", "renew_6month_bob_fake", "expiry:bob_fake", "bob_fake"]:
+        update, _ = make_update(username="alice_fake", data=hostile)
+        run(update, directory)
+    assert [c.args[0] for c in directory.lookup.call_args_list] == ["alice_fake"] * 4
+
+
+def test_only_the_exact_constant_callback_is_routed():
+    from telegram.ext import Application, CallbackQueryHandler
+    app = Application.builder().token("1:fake").updater(None).build()
+    handlers.register(app)
+    cb = [h for h in app.handlers[0] if isinstance(h, CallbackQueryHandler)]
+    assert len(cb) == 1
+    pat = cb[0].pattern
+    assert pat.match(EXPIRY_CALLBACK)
+    for hostile in ["expiry_bob", "renew_yes_bob", "menu_subscription", "xexpiry", "expiry "]:
+        assert not pat.match(hostile)
+
+
+def test_group_chat_button_is_refused_and_no_lookup_happens():
+    directory = Mock()
+    update, query = make_update(chat_type="supergroup")
+    run(update, directory)
+    directory.lookup.assert_not_called()
+    query.edit_message_text.assert_not_called()
+    assert query.answer.call_args.kwargs.get("show_alert") is True
+
+
+def test_inaccessible_message_is_refused():
+    directory = Mock()
+    update, query = make_update(message=False)
+    run(update, directory)
+    directory.lookup.assert_not_called()
+    query.edit_message_text.assert_not_called()
+
+
+def test_welcome_ignored_outside_private_chats():
+    update = Mock()
+    update.effective_chat.type = "group"
+    update.message.reply_text = AsyncMock()
+    asyncio.run(handlers.welcome(update, Mock()))
+    update.message.reply_text.assert_not_called()
+    update.effective_chat.type = "private"
+    asyncio.run(handlers.welcome(update, Mock()))
+    update.message.reply_text.assert_awaited_once()
