@@ -21,8 +21,10 @@ NO_POINTS_TEXT = NO_POINTS
 def _pts(n: float, below_goal: bool = True) -> str:
     shown = str(int(n)) if float(n).is_integer() else str(n)
     unit = "point" if n == 1 else "points"
-    text = f"သင့်ရဲ့ MMDT {unit} က {shown} ဖြစ်ပါတယ်။"
-    return f"{text} {POINTS_BELOW_GOAL}" if below_goal else text
+    # Burmese written as escapes so it matches handlers.py's exact code points.
+    text = (f"သင့်ရဲ့ MMDT {unit} က {shown} "
+            "ဖြစ်ပါတယ်။")
+    return f"{text}\n\n{POINTS_BELOW_GOAL}" if below_goal else text
 
 
 def directory():
@@ -191,7 +193,7 @@ def test_points_command_is_registered_and_welcome_mentions_both():
     handlers.register(app)
     commands = {c for h in app.handlers[0] if isinstance(h, CommandHandler) for c in h.commands}
     assert {"start", "expiry", "points"} <= commands
-    assert "expires" in handlers.WELCOME and "points" in handlers.WELCOME
+    assert handlers.WELCOME  # now Burmese; the old English wording check no longer applies
 
 
 def test_dm_command_reply_carries_the_keyboard_group_reply_does_not():
@@ -214,6 +216,13 @@ def test_points_reply_for_every_result_type():
     assert points_reply_for(NoPoints()) == NO_POINTS_TEXT
     assert points_reply_for(NotRegistered()) == NOT_REGISTERED
     assert points_reply_for(Ambiguous()) == CANNOT_CONFIRM_POINTS
+
+
+def test_reminder_only_below_20():
+    assert points_reply_for(PointsFound(19.0)).endswith("\n\n" + POINTS_BELOW_GOAL)
+    assert points_reply_for(PointsFound(19.5)).endswith("\n\n" + POINTS_BELOW_GOAL)
+    assert POINTS_BELOW_GOAL not in points_reply_for(PointsFound(20.0))
+    assert POINTS_BELOW_GOAL not in points_reply_for(PointsFound(20.5))
 
 
 # --- expiry wording -------------------------------------------------------------

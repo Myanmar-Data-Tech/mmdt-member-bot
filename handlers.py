@@ -42,7 +42,9 @@ NO_POINTS ="Member Point ရှာမတွေ့ပါဘူးဗျာ။ Adm
 WELCOME = "MMDT Member Bot လေးကနေကြိုဆိုပါတယ်။ နေကောင်းကျန်းမာရဲ့လားဗျာ။"
 NOT_REGISTERED = "သင့်ရဲ့ telegram account နဲ့ membership ရှာလို့မတွေ့ပါဘူးဗျာ။Telegram Name Change ထားတာဆိုရင်တော့ပြောင်းတဲ့ Request တင်ရပါတယ်ဗျာ။ တင်ပြီးသားစစ်မရတာဆိုရင်တော့  Admin Team ကိုဆက်သွယ်ပေးပါဗျာ"
 CANNOT_CONFIRM = "သင့် membership အတွက် expiry date ကိုမတွေ့လို့ပါဗျာ ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
-TRY_LATER = "ကျွန်တော်နည်းနည်းအယ်ရာတက်နေလို့ ခနစောင့်ပြီးပြန်မေးပေးပါဗျာ။"
+POINTS_BELOW_GOAL = "နောက်တစ်ခေါက်သက်တမ်းတိုးဖိုးက ပွိုင့်၂၀ပြည့်မှရမှာနော် အတူတူကြိုးစားကြရအောင်လေဗျာ"
+POINTS_GOAL = 20
+TRY_LATER ="ကျွန်တော်နည်းနည်းအယ်ရာတက်နေလို့ ခနစောင့်ပြီးပြန်မေးပေးပါဗျာ။"
 
 
 def keyboard() -> InlineKeyboardMarkup:
@@ -65,7 +67,10 @@ def points_reply_for(result: PointsResult) -> str:
     if isinstance(result, PointsFound):
         points = result.points
         shown = str(int(points)) if points.is_integer() else str(points)
-        return f"သင့်ရဲ့ MMDT {'point' if points == 1 else 'points'} က {shown} ဖြစ်ပါတယ်။"
+        text = f"သင့်ရဲ့ MMDT {'point' if points == 1 else 'points'} က {shown} ဖြစ်ပါတယ်။"
+        if points < POINTS_GOAL:
+            text += f"\n\n{POINTS_BELOW_GOAL}"
+        return text
     if isinstance(result, NotRegistered):
         return NOT_REGISTERED
     if isinstance(result, NoPoints):
