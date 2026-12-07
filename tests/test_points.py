@@ -8,13 +8,21 @@ import pytest
 
 import handlers
 from handlers import (CANNOT_CONFIRM, CANNOT_CONFIRM_POINTS, EXPIRY_CALLBACK, NO_POINTS,
-                      NOT_REGISTERED, POINTS_CALLBACK, TRY_LATER, points_reply_for, reply_for)
+                      NOT_REGISTERED, POINTS_BELOW_GOAL, POINTS_CALLBACK, TRY_LATER,
+                      points_reply_for, reply_for)
 from sheets import (Ambiguous, Found, MemberDirectory, NoPoints, NotRegistered, PointsFound,
                     SheetsClient, SourceUnavailable)
 from tests.fakes import FAKE_PRIVATE_VALUES, GID, FakeSheetsSession
 
 G1, OTHER, USER = -1001, -1999, 42
-NO_POINTS_TEXT = "No points are recorded for you yet. Please reach out to the admin team."
+NO_POINTS_TEXT = NO_POINTS
+
+
+def _pts(n: float, below_goal: bool = True) -> str:
+    shown = str(int(n)) if float(n).is_integer() else str(n)
+    unit = "point" if n == 1 else "points"
+    text = f"You have {shown} MMDT {unit}."
+    return f"{text} {POINTS_BELOW_GOAL}" if below_goal else text
 
 
 def directory():
@@ -60,13 +68,13 @@ def asked(update):
 
 
 CASES = [  # (username, expected points reply)
-    ("alice_fake", "You have 19 MMDT points."),           # number cell 19.0
-    ("@Alice_FAKE", "You have 19 MMDT points."),
-    ("bob_fake", "You have 1 MMDT point."),                # text "1.0", singular
-    ("carol_fake", "You have 1.5 MMDT points."),
-    ("text_dec_fake", "You have 1.5 MMDT points."),
-    ("iso_fake", "You have 19 MMDT points."),              # text "19.0"
-    ("zero_fake", "You have 0 MMDT points."),
+    ("alice_fake", _pts(19)),           # number cell 19.0
+    ("@Alice_FAKE", _pts(19)),
+    ("bob_fake", _pts(1)),                # text "1.0", singular
+    ("carol_fake", _pts(1.5)),
+    ("text_dec_fake", _pts(1.5)),
+    ("iso_fake", _pts(19)),              # text "19.0"
+    ("zero_fake", _pts(0)),
     ("dave_fake", NO_POINTS_TEXT), ("ws_pts_fake", NO_POINTS_TEXT),
     ("garbage_fake", NO_POINTS_TEXT), ("nan_fake", NO_POINTS_TEXT),
     ("inf_fake", NO_POINTS_TEXT), ("neg_fake", NO_POINTS_TEXT),
@@ -197,10 +205,12 @@ def test_dm_command_reply_carries_the_keyboard_group_reply_does_not():
 
 # --- reply text ---------------------------------------------------------------
 def test_points_reply_for_every_result_type():
-    assert points_reply_for(PointsFound(19.0)) == "You have 19 MMDT points."
-    assert points_reply_for(PointsFound(1.0)) == "You have 1 MMDT point."
-    assert points_reply_for(PointsFound(1.5)) == "You have 1.5 MMDT points."
-    assert points_reply_for(PointsFound(0.0)) == "You have 0 MMDT points."
+    assert points_reply_for(PointsFound(19.0)) == _pts(19)
+    assert points_reply_for(PointsFound(1.0)) == _pts(1)
+    assert points_reply_for(PointsFound(1.5)) == _pts(1.5)
+    assert points_reply_for(PointsFound(0.0)) == _pts(0)
+    assert points_reply_for(PointsFound(20.0)) == _pts(20, below_goal=False)
+    assert points_reply_for(PointsFound(21.0)) == _pts(21, below_goal=False)
     assert points_reply_for(NoPoints()) == NO_POINTS_TEXT
     assert points_reply_for(NotRegistered()) == NOT_REGISTERED
     assert points_reply_for(Ambiguous()) == CANNOT_CONFIRM_POINTS
