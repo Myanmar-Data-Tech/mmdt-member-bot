@@ -36,13 +36,15 @@ log = logging.getLogger("mmdt_bot.handlers")
 EXPIRY_CALLBACK = "expiry"
 POINTS_CALLBACK = "points"
 
-WELCOME = ("Welcome to the MMDT Member Bot. Tap a button below to see when your membership "
-           "expires or how many MMDT points you have.")
-NOT_REGISTERED = "Your Telegram name is not registered. Please reach out to the admin team."
-CANNOT_CONFIRM = "We could not confirm your expiry date. Please reach out to the admin team."
-CANNOT_CONFIRM_POINTS = "We could not confirm your MMDT points. Please reach out to the admin team."
-NO_POINTS ="No points are recorded for you yet. Please reach out to the admin team."
-TRY_LATER = "Sorry, we cannot check right now. Please try again later."
+
+CANNOT_CONFIRM_POINTS = "Member Point ရှာမတွေ့ပါဘူးဗျာ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
+NO_POINTS ="Member Point ရှာမတွေ့ပါဘူးဗျာ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
+WELCOME = "MMDT Member Bot လေးကနေကြိုဆိုပါတယ်။ နေကောင်းကျန်းမာရဲ့လားဗျာ။"
+NOT_REGISTERED = "သင့်ရဲ့ telegram account နဲ့ membership ရှာလို့မတွေ့ပါဘူးဗျာ။Telegram Name Change ထားတာဆိုရင်တော့ပြောင်းတဲ့ Request တင်ရပါတယ်ဗျာ။ တင်ပြီးသားစစ်မရတာဆိုရင်တော့  Admin Team ကိုဆက်သွယ်ပေးပါဗျာ"
+CANNOT_CONFIRM = "သင့် membership အတွက် expiry date ကိုမတွေ့လို့ပါဗျာ ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
+POINTS_BELOW_GOAL = "နောက်တစ်ခေါက်သက်တမ်းတိုးဖိုးက ပွိုင့်၂၀ပြည့်မှရမှာနော် အတူတူကြိုးစားကြရအောင်လေဗျာ"
+POINTS_GOAL = 20
+TRY_LATER ="ကျွန်တော်နည်းနည်းအယ်ရာတက်နေလို့ ခနစောင့်ပြီးပြန်မေးပေးပါဗျာ။"
 
 
 def keyboard() -> InlineKeyboardMarkup:
@@ -65,7 +67,10 @@ def points_reply_for(result: PointsResult) -> str:
     if isinstance(result, PointsFound):
         points = result.points
         shown = str(int(points)) if points.is_integer() else str(points)
-        return f"You have {shown} MMDT {'point' if points == 1 else 'points'}."
+        text = f"သင့်ရဲ့ MMDT {'point' if points == 1 else 'points'} က {shown} ဖြစ်ပါတယ်။"
+        if points < POINTS_GOAL:
+            text += f"\n\n{POINTS_BELOW_GOAL}"
+        return text
     if isinstance(result, NotRegistered):
         return NOT_REGISTERED
     if isinstance(result, NoPoints):

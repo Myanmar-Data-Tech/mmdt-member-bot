@@ -1,6 +1,6 @@
 # mmdt-member-bot
 
-Telegram bot for MMDT members. Two actions: **My expiry** (`/expiry`) and **My MMDT point** (`/points`). The bot looks up the sender's Telegram username in the `tele_name` column of the members Google Sheet and replies with the sender's own `expired_date` or `mem_points` only (never a name, email or status). A past expiry date reads "Your membership expired on ...", otherwise "expires on ...". Points read "You have 19 MMDT points." (whole numbers without decimals, "1 MMDT point", "1.5 MMDT points"); a missing or invalid value gets "No points are recorded for you yet. Please reach out to the admin team."
+Telegram bot for MMDT members. Two actions: **My expiry** (`/expiry`) and **My MMDT point** (`/points`). The bot looks up the sender's Telegram username in the `tele_name` column of the members Google Sheet and replies with the sender's own `expired_date` or `mem_points` only (never a name, email or status). A past expiry date reads "Your membership expired on ...", otherwise "expires on ...". Points read "You have 19 MMDT points." (whole numbers without decimals, "1 MMDT point", "1.5 MMDT points"). Below 20 points, the reply also reminds the member to reach 20 before next April or they cannot extend their subscription; a missing or invalid value gets "No points are recorded for you yet. Please reach out to the admin team."
 
 ## Sheet layout
 
