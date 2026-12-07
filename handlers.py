@@ -43,7 +43,6 @@ WELCOME = "MMDT Member Bot လေးကနေကြိုဆိုပါတယ�
 NOT_REGISTERED = "သင့်ရဲ့ telegram account နဲ့ membership ရှာလို့မတွေ့ပါဘူးဗျာ။Telegram Name Change ထားတာဆိုရင်တော့ပြောင်းတဲ့ Request တင်ရပါတယ်ဗျာ။ တင်ပြီးသားစစ်မရတာဆိုရင်တော့  Admin Team ကိုဆက်သွယ်ပေးပါဗျာ"
 CANNOT_CONFIRM = "သင့် membership အတွက် expiry date ကိုမတွေ့လို့ပါဗျာ ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
 TRY_LATER = "ကျွန်တော်နည်းနည်းအယ်ရာတက်နေလို့ ခနစောင့်ပြီးပြန်မေးပေးပါဗျာ။"
-NOT_MEMBER = "ဒီ BOT လေးကသတ်မှတ်ထားတဲ့သူတွေပဲသုံးလို့ရတာဗျ။"
 
 
 def keyboard() -> InlineKeyboardMarkup:

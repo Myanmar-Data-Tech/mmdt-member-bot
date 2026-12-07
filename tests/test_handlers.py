@@ -60,7 +60,7 @@ def test_reply_contains_only_the_date():
 def test_not_registered_reply_text():
     update, query = make_update(username="nobody_here")
     run(update, fake_directory())
-    assert sent_text(query) == "Your Telegram name is not registered. Please reach out to the admin team."
+    assert sent_text(query) == NOT_REGISTERED
 
 
 def test_user_without_telegram_username_gets_not_registered():

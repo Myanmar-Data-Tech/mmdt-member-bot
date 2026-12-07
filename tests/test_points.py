@@ -21,7 +21,7 @@ NO_POINTS_TEXT = NO_POINTS
 def _pts(n: float, below_goal: bool = True) -> str:
     shown = str(int(n)) if float(n).is_integer() else str(n)
     unit = "point" if n == 1 else "points"
-    text = f"You have {shown} MMDT {unit}."
+    text = f"သင့်ရဲ့ MMDT {unit} က {shown} ဖြစ်ပါတယ်။"
     return f"{text} {POINTS_BELOW_GOAL}" if below_goal else text
 
 
