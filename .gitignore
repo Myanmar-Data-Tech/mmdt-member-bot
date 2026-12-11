@@ -2,8 +2,23 @@ __pycache__/
 *.pyc
 .venv/
 .env
+.env.*
+!.env.example
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.idea/
 *.db
 logs/
 .claude/
 .DS_Store
+
+# keys and credentials
+*.pem
+*.key
+*-key.json
+*_key.json
+service-account*.json
+service_account*.json
+credentials*.json
+client_secret*.json

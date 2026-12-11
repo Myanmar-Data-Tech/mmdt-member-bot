@@ -49,7 +49,7 @@ ROWS = [
 ]
 # Names and emails of the fake members (must never appear in replies or logs).
 FAKE_PRIVATE_VALUES = [v for row in ROWS for i, v in enumerate(row) if i in (1, 2) and v]
-GID = 2088530015
+GID = 123456789
 TITLE = "members"
 
 
