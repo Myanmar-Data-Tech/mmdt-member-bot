@@ -1,4 +1,4 @@
-# GCP setup (done by the maintainer, in order)
+# GCP setup (one-time, in order)
 
 What this deploys: one Cloud Run service (webhook), one runtime service account with **no project roles**, secrets in Secret Manager, deploys from GitHub Actions through Workload Identity Federation (no keys).
 
@@ -145,7 +145,7 @@ export ALLOWED_GROUP_IDS=-1001234567890   # comma-separated chat ids of the regi
 
     A wrong `ALLOWED_GROUP_IDS` value, or a group later upgraded to a supergroup (it gets a new id), makes the bot treat that group as unregistered and leave it; an admin must re-add it. Add the new id to the variable before or right after upgrading a group. The deploy fails early with a clear message if the variable is empty.
 
-    Optional `TOKEN_SECRET_VERSION` / `WEBHOOK_SECRET_VERSION` (default `1`) when you rotate. Direct WIF with Cloud Run and Artifact Registry is expected to work but is untested here; if the first CI run fails at auth or push, tell me the error before widening anything.
+    Optional `TOKEN_SECRET_VERSION` / `WEBHOOK_SECRET_VERSION` (default `1`) when you rotate. Direct WIF with Cloud Run and Artifact Registry is expected to work but is untested here; if the first CI run fails at auth or push, check the error before widening any permission.
 
 13. **Check Sheet access (optional, local).** Proves the service account can read the tab before any user does; a `sheet refreshed: N usernames` log line later shows the same in Cloud Run. Needs `roles/iam.serviceAccountTokenCreator` on the runtime account for you:
     `gcloud auth application-default login --impersonate-service-account="$RUNTIME_SA_EMAIL" --scopes=https://www.googleapis.com/auth/spreadsheets.readonly,https://www.googleapis.com/auth/cloud-platform`
