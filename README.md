@@ -23,10 +23,10 @@ The bot reads only the header row plus `tele_name`, `expired_date` and `mem_poin
 
 `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` (both from Secret Manager on Cloud Run), `SHEET_ID`, `SHEET_GID`, and `ALLOWED_GROUP_IDS` (comma-separated chat ids such as `-1001234567890,-1009876543210`; required, not secret; a bad or empty value stops startup).
 
-### Registering a group (Khine)
+### Registering a group (maintainer)
 
 1. Add the bot to the private group as a normal member. **No admin rights are needed.** No BotFather change is needed; privacy mode on is enough, `/expiry`, `/points` and the buttons still reach it.
-2. Get the group's chat id: open the group in [web.telegram.org](https://web.telegram.org/k/); the number in the URL (for example `#-2474907607`) becomes `-100` + that number for supergroups (`-1002474907607`). There is no `/chatid` command on purpose, because the bot refuses to start without the list.
+2. Get the group's chat id: open the group in [web.telegram.org](https://web.telegram.org/k/); the number in the URL (for example `#-1234567890`) becomes `-100` + that number for supergroups (`-1001234567890`). There is no `/chatid` command on purpose, because the bot refuses to start without the list.
 3. GitHub → Settings → Secrets and variables → Actions → Variables: set `ALLOWED_GROUP_IDS` (add the new id after a comma).
 4. Redeploy (re-run the Deploy workflow or push to main).
 5. Re-run `python scripts/set_webhook.py set "$URL/telegram"` once, so Telegram also sends `my_chat_member` updates (needed for the bot to notice being added to an unregistered group and leave).

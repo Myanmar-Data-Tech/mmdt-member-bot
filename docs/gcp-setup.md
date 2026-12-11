@@ -1,4 +1,4 @@
-# GCP setup, cutover and rollback (done by Khine, in order)
+# GCP setup, cutover and rollback (done by the maintainer, in order)
 
 What this deploys: one Cloud Run service (webhook), one runtime service account with **no project roles**, secrets in Secret Manager, deploys from GitHub Actions through Workload Identity Federation (no keys).
 
@@ -20,17 +20,17 @@ Who may ask is decided only by the sender's Telegram username in the `tele_name`
 ## Values used below
 
 ```bash
-export PROJECT_ID=mmdt-member-bot            # pick a globally unique id if taken
+export PROJECT_ID=your-gcp-project-id        # pick a globally unique id if taken
 export REGION=asia-northeast1
 export SERVICE=mmdt-member-bot
 export AR_REPO=mmdt-member-bot
 export RUNTIME_SA=mmdt-bot-run
 export RUNTIME_SA_EMAIL="$RUNTIME_SA@$PROJECT_ID.iam.gserviceaccount.com"
 export GH_REPO=Myanmar-Data-Tech/mmdt-member-bot
-export GH_REPO_ID=1485346245                 # looked up with `gh api repos/$GH_REPO --jq .id`
-export GH_OWNER_ID=197290155
-export SHEET_ID=1dizzFhXAk3HLJ5thbOpg6V-6WhqJbScae7JIJOIDhu4
-export SHEET_GID=2088530015
+export GH_REPO_ID=YOUR_GITHUB_REPO_ID        # looked up with `gh api repos/$GH_REPO --jq .id`
+export GH_OWNER_ID=YOUR_GITHUB_OWNER_ID
+export SHEET_ID=YOUR_SHEET_ID
+export SHEET_GID=YOUR_SHEET_GID
 export ALLOWED_GROUP_IDS=-1001234567890   # comma-separated chat ids of the registered private groups (replace)
 ```
 
@@ -139,7 +139,7 @@ export ALLOWED_GROUP_IDS=-1001234567890   # comma-separated chat ids of the regi
     | `RUNTIME_SERVICE_ACCOUNT` | `$RUNTIME_SA_EMAIL` |
     | `GCP_WIF_PROVIDER` | `$WIF_PROVIDER` |
     | `SHEET_ID` / `SHEET_GID` | values above (Actions **variables**, not secrets; see "Switching to a new sheet") |
-    | `ALLOWED_GROUP_IDS` | comma-separated ids of the registered private groups, e.g. `-1001234567890,-1009876543210` (required; the service will not start without it). Get an id by opening the group in web.telegram.org: `#-2474907607` in the URL means `-1002474907607`. Not secret. |
+    | `ALLOWED_GROUP_IDS` | comma-separated ids of the registered private groups, e.g. `-1001234567890,-1009876543210` (required; the service will not start without it). Get an id by opening the group in web.telegram.org: `#-1234567890` in the URL means `-1001234567890`. Not secret. |
 
     After adding a group: add the bot to it as a normal member (**no admin rights needed**; the bot never asks Telegram who is in a group), update this variable, redeploy, and re-run `set_webhook.py set` (step 15's command) so `my_chat_member` updates are delivered. The bot leaves any group not in the list.
 
@@ -155,7 +155,7 @@ export ALLOWED_GROUP_IDS=-1001234567890   # comma-separated chat ids of the regi
 
 15. **Cutover (about 5 minutes, quiet hour).** One bot token must have one consumer; the old fly bot polls with the same token, and starting polling deletes any webhook.
     ```bash
-    fly scale count 0 -a mmdt-bot-snowy-surf-4320          # stop the old bot; confirm with: fly status -a mmdt-bot-snowy-surf-4320
+    fly scale count 0 -a YOUR_FLY_APP          # stop the old bot; confirm with: fly status -a YOUR_FLY_APP
     URL=$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)')
     TELEGRAM_BOT_TOKEN="$(gcloud secrets versions access latest --secret=telegram-bot-token)" \
     TELEGRAM_WEBHOOK_SECRET="$(gcloud secrets versions access latest --secret=telegram-webhook-secret)" \
@@ -165,9 +165,9 @@ export ALLOWED_GROUP_IDS=-1001234567890   # comma-separated chat ids of the regi
 
 16. **Rollback.**
     - Bad revision: `gcloud run services update-traffic "$SERVICE" --region "$REGION" --to-revisions=PREVIOUS_REVISION=100`.
-    - Back to fly: `python scripts/set_webhook.py delete` (same env as step 15, token only), then `fly scale count 1 -a mmdt-bot-snowy-surf-4320`. Keep the fly app and its secrets for 14 days.
+    - Back to fly: `python scripts/set_webhook.py delete` (same env as step 15, token only), then `fly scale count 1 -a YOUR_FLY_APP`. Keep the fly app and its secrets for 14 days.
 
-17. **Retire fly** after 14 clean days: `fly apps destroy mmdt-bot-snowy-surf-4320`, revoke the fly token and delete `FLY_API_TOKEN` in the old repo's GitHub secrets, and remove the fly deploy workflow there so nothing can redeploy it. Then rotate the bot token (BotFather → `/revoke`, add a new secret version, set `TOKEN_SECRET_VERSION`, redeploy, rerun `set_webhook.py set`).
+17. **Retire fly** after 14 clean days: `fly apps destroy YOUR_FLY_APP`, revoke the fly token and delete `FLY_API_TOKEN` in the old repo's GitHub secrets, and remove the fly deploy workflow there so nothing can redeploy it. Then rotate the bot token (BotFather → `/revoke`, add a new secret version, set `TOKEN_SECRET_VERSION`, redeploy, rerun `set_webhook.py set`).
 
 ## Switching to a new sheet
 
