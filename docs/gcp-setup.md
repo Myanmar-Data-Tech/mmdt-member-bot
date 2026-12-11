@@ -1,4 +1,4 @@
-# GCP setup, cutover and rollback (done by the maintainer, in order)
+# GCP setup (done by the maintainer, in order)
 
 What this deploys: one Cloud Run service (webhook), one runtime service account with **no project roles**, secrets in Secret Manager, deploys from GitHub Actions through Workload Identity Federation (no keys).
 
@@ -153,9 +153,8 @@ export ALLOWED_GROUP_IDS=-1001234567890   # comma-separated chat ids of the regi
 
 14. **Staging first (recommended).** Create a second bot in BotFather (`/newbot`), then repeat steps 6 and 10 with names `staging-*` and service `mmdt-member-bot-staging`, pointing at a **copy of the Sheet with fake rows** shared to the same service account. Register its webhook with step 15's command using its own token and secret. Do not point the production token at staging.
 
-15. **Cutover (about 5 minutes, quiet hour).** One bot token must have one consumer; the old fly bot polls with the same token, and starting polling deletes any webhook.
+15. **Register the webhook.** One bot token must have one consumer: do not run a polling bot with the same token, because starting polling deletes any webhook.
     ```bash
-    fly scale count 0 -a YOUR_FLY_APP          # stop the old bot; confirm with: fly status -a YOUR_FLY_APP
     URL=$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)')
     TELEGRAM_BOT_TOKEN="$(gcloud secrets versions access latest --secret=telegram-bot-token)" \
     TELEGRAM_WEBHOOK_SECRET="$(gcloud secrets versions access latest --secret=telegram-webhook-secret)" \
@@ -163,17 +162,13 @@ export ALLOWED_GROUP_IDS=-1001234567890   # comma-separated chat ids of the regi
     ```
     The script prints no secrets: `url set: True`, pending updates, last error. Pending updates drain within seconds (Telegram holds them up to 24 h; none are dropped). Then smoke test with your own account: `/start`, tap **My expiry** and **My MMDT point** (and `/expiry` and `/points` in a registered group: no admin rights are needed, and a listed user gets the answer as a reply); a username not in the Sheet, or an account without a Telegram username, gets the "not registered" message, in a group and in DM; `curl -i -X POST "$URL/telegram"` returns 403.
 
-16. **Rollback.**
-    - Bad revision: `gcloud run services update-traffic "$SERVICE" --region "$REGION" --to-revisions=PREVIOUS_REVISION=100`.
-    - Back to fly: `python scripts/set_webhook.py delete` (same env as step 15, token only), then `fly scale count 1 -a YOUR_FLY_APP`. Keep the fly app and its secrets for 14 days.
-
-17. **Retire fly** after 14 clean days: `fly apps destroy YOUR_FLY_APP`, revoke the fly token and delete `FLY_API_TOKEN` in the old repo's GitHub secrets, and remove the fly deploy workflow there so nothing can redeploy it. Then rotate the bot token (BotFather → `/revoke`, add a new secret version, set `TOKEN_SECRET_VERSION`, redeploy, rerun `set_webhook.py set`).
+16. **Bad revision?** Send traffic back to the previous one: `gcloud run services update-traffic "$SERVICE" --region "$REGION" --to-revisions=PREVIOUS_REVISION=100`.
 
 ## Switching to a new sheet
 
 No code change is needed; the sheet is configuration only.
 
-1. GitHub → Settings → Secrets and variables → Actions → Variables: set `SHEET_ID` (the long id in the sheet URL) and `SHEET_GID` (the number after `gid=` in the URL of the tab; it probably differs from the old sheet).
+1. GitHub → Settings → Secrets and variables → Actions → Variables: set `SHEET_ID` (the long id in the sheet URL) and `SHEET_GID` (the number after `gid=` in the URL of the tab; it differs per sheet).
 2. Open the new sheet → Share → add the runtime service account (`$RUNTIME_SA_EMAIL`) as **Viewer**. Untick "Notify", and do not turn on link sharing.
 3. Redeploy so Cloud Run picks up the variables: merging to `main` does it, or re-run the **Deploy to Cloud Run** workflow when only variables changed.
 

@@ -17,7 +17,7 @@ The bot reads only the header row plus `tele_name`, `expired_date` and `mem_poin
 - Who may ask is decided by the Sheet: the sender's Telegram username must be in `tele_name`. The bot does not check group membership and needs **no admin rights**. Names not in the Sheet (or users without a username) get "Your Telegram name is not registered. Please reach out to the admin team."
 - Works in DM and in registered private groups (`ALLOWED_GROUP_IDS`; `/expiry`, `/points` or the **My expiry** / **My MMDT point** buttons; the reply is the asker's own value only, as a reply to the asker). The bot ignores and leaves any group that is not registered.
 - **Accepted risk:** access is by username in the Sheet, so a person who takes over a former member's @username, or a person still listed in the Sheet who left the group, can still read that row's expiry date and points (those two values only). The admin team keeps the Sheet correct.
-- Set-up, cutover and rollback: [docs/gcp-setup.md](docs/gcp-setup.md) (includes the accepted risk of sharing the master sheet).
+- Set-up and deployment: [docs/gcp-setup.md](docs/gcp-setup.md) (includes the accepted risk of sharing the master sheet).
 
 ## Configuration (environment)
 
