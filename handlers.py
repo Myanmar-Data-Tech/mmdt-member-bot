@@ -152,7 +152,7 @@ async def _callback(update: Update, context: ContextTypes.DEFAULT_TYPE, points: 
     query = update.callback_query
     message = query.message
     await query.answer()  # always clear the spinner; never put text in front of a group
-    if message is None:
+    if message is None or not message.is_accessible:
         return
     # The username/id used always come from the sender; callback data is not used.
     text = await _text_for(update, context, message.chat, query.from_user, True, points)

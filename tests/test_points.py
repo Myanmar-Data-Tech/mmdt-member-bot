@@ -5,6 +5,7 @@ from datetime import date
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from telegram import Chat, InaccessibleMessage, Update
 
 import handlers
 from handlers import (CANNOT_CONFIRM, CANNOT_CONFIRM_POINTS, EXPIRY_CALLBACK, NO_POINTS,
@@ -162,6 +163,32 @@ def test_unregistered_group_is_ignored_for_points():
     button.callback_query.message.reply_text.assert_not_called()
     button.callback_query.edit_message_text.assert_not_called()
     d.lookup_points.assert_not_called()
+
+
+@pytest.mark.parametrize("chat_id,kind", [(USER, "private"), (G1, "supergroup")])
+def test_points_inaccessible_callback_message_is_refused(chat_id, kind):
+    parsed = Update.de_json(
+        {
+            "update_id": 1,
+            "callback_query": {
+                "id": "1",
+                "from": {"id": USER, "is_bot": False, "first_name": "Fake", "username": "alice_fake"},
+                "chat_instance": "x",
+                "data": POINTS_CALLBACK,
+                "message": {"message_id": 1, "date": 0, "chat": {"id": chat_id, "type": kind}},
+            },
+        },
+        bot=None,
+    )
+    for msg in (InaccessibleMessage(Chat(chat_id, kind), message_id=1), parsed.callback_query.message):
+        d = Mock()
+        update = button_update(chat_id, kind, "alice_fake")
+        q = update.callback_query
+        q.message = msg
+        run(handlers.points_callback(update, make_ctx(d)))
+        q.answer.assert_awaited_once()
+        d.lookup_points.assert_not_called()
+        q.edit_message_text.assert_not_called()
 
 
 def test_points_lookup_key_is_the_sender_not_callback_data():
