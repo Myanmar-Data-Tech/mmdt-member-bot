@@ -164,6 +164,24 @@ def test_unregistered_group_is_ignored_for_points():
     d.lookup_points.assert_not_called()
 
 
+def test_points_group_button_locked_to_requester():
+    d = Mock()
+    d.lookup_points = AsyncMock()
+    blocked = button_update(G1, "supergroup", "bob_fake")
+    blocked.callback_query.from_user.id = 99
+    blocked.callback_query.message.reply_to_message.from_user.id = USER
+    run(handlers.points_callback(blocked, make_ctx(d)))
+    blocked.callback_query.answer.assert_awaited_once_with(handlers.BUTTON_NOT_YOURS, show_alert=True)
+    d.lookup_points.assert_not_called()
+    blocked.callback_query.message.reply_text.assert_not_called()
+
+    allowed = button_update(G1, "supergroup", "alice_fake")
+    allowed.callback_query.message.reply_to_message.from_user.id = USER
+    run(handlers.points_callback(allowed, make_ctx()))
+    allowed.callback_query.answer.assert_awaited_once_with()
+    assert allowed.callback_query.message.reply_text.call_args[0][0] == _pts(19)
+
+
 def test_points_lookup_key_is_the_sender_not_callback_data():
     d = Mock()
     d.lookup_points = AsyncMock(return_value=NotRegistered())

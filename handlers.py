@@ -45,6 +45,7 @@ CANNOT_CONFIRM = "သင့် membership အတွက် expiry date ကို�
 POINTS_BELOW_GOAL = "နောက်တစ်ခေါက်သက်တမ်းတိုးဖိုးက ပွိုင့်၂၀ပြည့်မှရမှာနော် အတူတူကြိုးစားကြရအောင်လေဗျာ"
 POINTS_GOAL = 20
 TRY_LATER ="ကျွန်တော်နည်းနည်းအယ်ရာတက်နေလို့ ခနစောင့်ပြီးပြန်မေးပေးပါဗျာ။"
+BUTTON_NOT_YOURS = "ဒီခလုတ်က တခြားသူရဲ့ /start အတွက်ပါဗျာ။ ကိုယ်တိုင်စစ်ချင်ရင် /start (သို့) /expiry, /points ကိုရိုက်ပေးပါဗျာ။"
 
 
 def keyboard() -> InlineKeyboardMarkup:
@@ -148,12 +149,31 @@ def _is_private_chat(message) -> bool:
     return message.chat.type == "private"
 
 
+def _is_wrong_group_clicker(message, clicker) -> bool:
+    """True when a group button belongs to another user's /start message."""
+    if message.chat.type == "private" or clicker is None:
+        return False
+    origin = getattr(message, "reply_to_message", None)
+    requester = getattr(origin, "from_user", None)
+    requester_id = getattr(requester, "id", None)
+    if not isinstance(requester_id, int) or isinstance(requester_id, bool):
+        return False
+    return clicker.id != requester_id
+
+
 async def _callback(update: Update, context: ContextTypes.DEFAULT_TYPE, points: bool) -> None:
     query = update.callback_query
     message = query.message
-    await query.answer()  # always clear the spinner; never put text in front of a group
     if message is None:
+        await query.answer()
         return
+    if _chat_kind(context, message.chat) == "other":
+        await query.answer()
+        return
+    if _is_wrong_group_clicker(message, query.from_user):
+        await query.answer(BUTTON_NOT_YOURS, show_alert=True)
+        return
+    await query.answer()  # always clear the spinner; never put text in front of a group
     # The username/id used always come from the sender; callback data is not used.
     text = await _text_for(update, context, message.chat, query.from_user, True, points)
     if text is None:
