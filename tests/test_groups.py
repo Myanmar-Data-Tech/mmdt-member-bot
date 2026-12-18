@@ -4,6 +4,7 @@ import logging
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from telegram import Update
 from telegram.ext import ApplicationHandlerStop
 
 import handlers
@@ -138,6 +139,92 @@ def test_unlisted_user_group_button_gets_not_registered_as_reply():
     run(handlers.expiry_callback(update, make_ctx()))
     q.edit_message_text.assert_not_called()
     assert q.message.reply_text.call_args[0][0] == NOT_REGISTERED
+
+
+def _group_button_update(chat_id, chat_type, clicker_id, clicker_name, requester_id):
+    update = Mock()
+    q = update.callback_query
+    q.answer = AsyncMock()
+    q.edit_message_text = AsyncMock()
+    q.from_user.id, q.from_user.username = clicker_id, clicker_name
+    q.message.chat.type, q.message.chat.id = chat_type, chat_id
+    q.message.reply_to_message.from_user.id = requester_id
+    q.message.reply_text = AsyncMock()
+    return update, q
+
+
+def test_group_start_button_allows_original_requester():
+    update, q = _group_button_update(G1, "supergroup", USER, "alice_fake", USER)
+    run(handlers.expiry_callback(update, make_ctx()))
+    q.answer.assert_awaited_once_with()
+    assert q.message.reply_text.call_args[0][0] == DATE_TEXT
+
+
+def test_group_start_button_blocks_other_user_with_private_alert():
+    d = Mock()
+    d.lookup = AsyncMock()
+    update, q = _group_button_update(G1, "supergroup", 99, "bob_fake", USER)
+    run(handlers.expiry_callback(update, make_ctx(dir_=d)))
+    q.answer.assert_awaited_once_with(handlers.BUTTON_NOT_YOURS, show_alert=True)
+    d.lookup.assert_not_called()
+    q.message.reply_text.assert_not_called()
+    q.edit_message_text.assert_not_called()
+
+
+def test_group_start_button_blocks_other_user_from_deserialized_update():
+    parsed = Update.de_json(
+        {
+            "update_id": 1,
+            "callback_query": {
+                "id": "1",
+                "from": {"id": 99, "is_bot": False, "first_name": "Fake", "username": "bob_fake"},
+                "chat_instance": "x",
+                "data": handlers.EXPIRY_CALLBACK,
+                "message": {
+                    "message_id": 2,
+                    "date": 1700000001,
+                    "chat": {"id": G1, "type": "supergroup"},
+                    "reply_to_message": {
+                        "message_id": 1,
+                        "date": 1700000000,
+                        "chat": {"id": G1, "type": "supergroup"},
+                        "from": {"id": USER, "is_bot": False, "first_name": "Alice", "username": "alice_fake"},
+                        "text": "/start",
+                    },
+                },
+            },
+        },
+        bot=None,
+    )
+    d = Mock()
+    d.lookup = AsyncMock()
+    update = Mock()
+    q = update.callback_query
+    q.answer = AsyncMock()
+    q.edit_message_text = AsyncMock()
+    q.from_user = parsed.callback_query.from_user
+    q.message = parsed.callback_query.message
+    assert handlers._is_wrong_group_clicker(q.message, q.from_user) is True
+    run(handlers.expiry_callback(update, make_ctx(dir_=d)))
+    q.answer.assert_awaited_once_with(handlers.BUTTON_NOT_YOURS, show_alert=True)
+    d.lookup.assert_not_called()
+
+
+def test_unregistered_group_button_from_other_user_stays_silent():
+    d = Mock()
+    d.lookup = AsyncMock()
+    update, q = _group_button_update(OTHER, "supergroup", 99, "bob_fake", USER)
+    run(handlers.expiry_callback(update, make_ctx(dir_=d)))
+    q.answer.assert_awaited_once_with()
+    d.lookup.assert_not_called()
+    q.message.reply_text.assert_not_called()
+
+
+def test_private_chat_button_is_not_blocked_by_reply_to_message():
+    update, q = _group_button_update(USER, "private", USER, "alice_fake", 99)
+    run(handlers.expiry_callback(update, make_ctx()))
+    q.answer.assert_awaited_once_with()
+    assert q.edit_message_text.call_args[0][0] == DATE_TEXT
 
 
 def test_welcome_in_registered_group_and_dm_for_anyone():
