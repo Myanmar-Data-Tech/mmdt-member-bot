@@ -2,6 +2,9 @@ import asyncio
 from datetime import date
 from unittest.mock import AsyncMock, Mock
 
+import pytest
+from telegram import Chat, InaccessibleMessage, Update
+
 import handlers
 from handlers import (CANNOT_CONFIRM, EXPIRY_CALLBACK, NOT_REGISTERED, TRY_LATER,
                       expiry_callback, reply_for)
@@ -141,6 +144,42 @@ def test_inaccessible_message_is_refused():
     directory = Mock()
     update, query = make_update(message=False)
     run(update, directory)
+    directory.lookup.assert_not_called()
+    query.edit_message_text.assert_not_called()
+
+
+@pytest.mark.parametrize("chat_type,chat_id", [("private", 1), ("supergroup", GROUP)])
+def test_inaccessible_message_object_is_refused(chat_type, chat_id):
+    directory = Mock()
+    update, query = make_update(chat_type=chat_type)
+    query.message = InaccessibleMessage(Chat(chat_id, chat_type), message_id=1)
+    run(update, directory)
+    query.answer.assert_awaited_once()
+    directory.lookup.assert_not_called()
+    query.edit_message_text.assert_not_called()
+
+
+@pytest.mark.parametrize("chat_type,chat_id", [("private", 1), ("supergroup", GROUP)])
+def test_zero_date_deserialized_callback_message_is_refused(chat_type, chat_id):
+    parsed = Update.de_json(
+        {
+            "update_id": 1,
+            "callback_query": {
+                "id": "1",
+                "from": {"id": 42, "is_bot": False, "first_name": "Fake", "username": "alice_fake"},
+                "chat_instance": "x",
+                "data": EXPIRY_CALLBACK,
+                "message": {"message_id": 1, "date": 0, "chat": {"id": chat_id, "type": chat_type}},
+            },
+        },
+        bot=None,
+    )
+    assert parsed.callback_query.message.is_accessible is False
+    directory = Mock()
+    update, query = make_update(chat_type=chat_type)
+    query.message = parsed.callback_query.message
+    run(update, directory)
+    query.answer.assert_awaited_once()
     directory.lookup.assert_not_called()
     query.edit_message_text.assert_not_called()
 
