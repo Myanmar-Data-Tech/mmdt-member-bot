@@ -5,6 +5,10 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    ignore:
+      # python-telegram-bot requires httpx<0.29; remove when PTB allows it.
+      - dependency-name: "httpx"
+        versions: [">=0.29"]
     groups:
       python-dependencies:
         patterns:
