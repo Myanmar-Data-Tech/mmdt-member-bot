@@ -9,7 +9,7 @@ from telegram import Chat, InaccessibleMessage, Update
 
 import handlers
 from handlers import (CANNOT_CONFIRM, CANNOT_CONFIRM_POINTS, EXPIRY_CALLBACK, NO_POINTS,
-                      NOT_REGISTERED, POINTS_BELOW_GOAL, POINTS_CALLBACK, TRY_LATER,
+                      NOT_REGISTERED, POINTS_CALLBACK, TRY_LATER,
                       points_reply_for, reply_for)
 from sheets import (Ambiguous, Found, MemberDirectory, NoPoints, NotRegistered, PointsFound,
                     SheetsClient, SourceUnavailable)
@@ -17,15 +17,6 @@ from tests.fakes import FAKE_PRIVATE_VALUES, GID, FakeSheetsSession
 
 G1, OTHER, USER = -1001, -1999, 42
 NO_POINTS_TEXT = NO_POINTS
-
-
-def _pts(n: float, below_goal: bool = True) -> str:
-    shown = str(int(n)) if float(n).is_integer() else str(n)
-    unit = "point" if n == 1 else "points"
-    # Burmese written as escapes so it matches handlers.py's exact code points.
-    text = (f"သင့်ရဲ့ MMDT {unit} က {shown} "
-            "ဖြစ်ပါတယ်။")
-    return f"{text}\n\n{POINTS_BELOW_GOAL}" if below_goal else text
 
 
 def directory():
@@ -70,14 +61,14 @@ def asked(update):
     return update.message.reply_text.call_args[0][0]
 
 
-CASES = [  # (username, expected points reply)
-    ("alice_fake", _pts(19)),           # number cell 19.0
-    ("@Alice_FAKE", _pts(19)),
-    ("bob_fake", _pts(1)),                # text "1.0", singular
-    ("carol_fake", _pts(1.5)),
-    ("text_dec_fake", _pts(1.5)),
-    ("iso_fake", _pts(19)),              # text "19.0"
-    ("zero_fake", _pts(0)),
+CASES = [  # (username, expected balance or error message)
+    ("alice_fake", 19.0),
+    ("@Alice_FAKE", 19.0),
+    ("bob_fake", 1.0),
+    ("carol_fake", 1.5),
+    ("text_dec_fake", 1.5),
+    ("iso_fake", 19.0),
+    ("zero_fake", 0.0),
     ("dave_fake", NO_POINTS_TEXT), ("ws_pts_fake", NO_POINTS_TEXT),
     ("garbage_fake", NO_POINTS_TEXT), ("nan_fake", NO_POINTS_TEXT),
     ("inf_fake", NO_POINTS_TEXT), ("neg_fake", NO_POINTS_TEXT),
@@ -86,8 +77,19 @@ CASES = [  # (username, expected points reply)
 ]
 
 
-def test_no_points_text_is_exact():
-    assert NO_POINTS == NO_POINTS_TEXT
+def assert_points_response(sent, expected, private):
+    text = sent.args[0]
+    markup = sent.kwargs.get("reply_markup")
+    if isinstance(expected, str):
+        assert text == expected
+        assert markup == (handlers.keyboard() if private else None)
+        return
+    assert text == points_reply_for(PointsFound(expected))
+    assert sent.kwargs["parse_mode"] == "HTML"
+    ((button,),) = markup.inline_keyboard
+    assert button.url == "https://mmdt-events.istarvz.com/"
+    assert button.text == "📅 MMDT Events တွေ ကြည့်မယ်"
+    assert button.callback_data is None
 
 
 @pytest.mark.parametrize("username,expected", CASES)
@@ -95,7 +97,7 @@ def test_points_command_in_dm_and_group(username, expected):
     for chat_id, kind in [(USER, "private"), (G1, "supergroup")]:
         update = command_update(chat_id, kind, username)
         run(handlers.points_command(update, make_ctx()))
-        assert asked(update) == expected
+        assert_points_response(update.message.reply_text.call_args, expected, kind == "private")
 
 
 @pytest.mark.parametrize("username,expected", CASES)
@@ -104,14 +106,13 @@ def test_points_button_in_dm_edits_and_in_group_replies(username, expected):
     run(handlers.points_callback(dm, make_ctx()))
     q = dm.callback_query
     q.answer.assert_awaited_once()
-    assert q.edit_message_text.call_args[0][0] == expected
+    assert_points_response(q.edit_message_text.call_args, expected, private=True)
     grp = button_update(G1, "supergroup", username)
     run(handlers.points_callback(grp, make_ctx()))
     q = grp.callback_query
     q.answer.assert_awaited_once()
     q.edit_message_text.assert_not_called()  # the shared message is never edited
-    assert q.message.reply_text.call_args[0][0] == expected
-    assert q.message.reply_text.call_args.kwargs.get("reply_markup") is None
+    assert_points_response(q.message.reply_text.call_args, expected, private=False)
 
 
 def test_expiry_button_and_command_still_work_in_group_and_dm():
@@ -223,33 +224,66 @@ def test_points_command_is_registered_and_welcome_mentions_both():
     assert handlers.WELCOME  # now Burmese; the old English wording check no longer applies
 
 
-def test_dm_command_reply_carries_the_keyboard_group_reply_does_not():
-    dm = command_update(USER, "private", "alice_fake")
-    run(handlers.points_command(dm, make_ctx()))
-    assert dm.message.reply_text.call_args.kwargs["reply_markup"] is not None
-    grp = command_update(G1, "supergroup", "alice_fake")
-    run(handlers.points_command(grp, make_ctx()))
-    assert grp.message.reply_text.call_args.kwargs["reply_markup"] is None
+@pytest.mark.parametrize("balance", [20.0, 38.0])
+def test_goal_reached_button_shows_only_events_link(balance):
+    d = Mock()
+    d.lookup_points = AsyncMock(return_value=PointsFound(balance))
+    dm = button_update(USER, "private", "alice_fake")
+    run(handlers.points_callback(dm, make_ctx(d)))
+    assert_points_response(dm.callback_query.edit_message_text.call_args, balance, private=True)
+    d.lookup_points.assert_awaited_once_with("alice_fake")
+    d.lookup.assert_not_called()
 
 
 # --- reply text ---------------------------------------------------------------
-def test_points_reply_for_every_result_type():
-    assert points_reply_for(PointsFound(19.0)) == _pts(19)
-    assert points_reply_for(PointsFound(1.0)) == _pts(1)
-    assert points_reply_for(PointsFound(1.5)) == _pts(1.5)
-    assert points_reply_for(PointsFound(0.0)) == _pts(0)
-    assert points_reply_for(PointsFound(20.0)) == _pts(20, below_goal=False)
-    assert points_reply_for(PointsFound(21.0)) == _pts(21, below_goal=False)
+def test_points_reply_for_missing_or_ambiguous_data():
     assert points_reply_for(NoPoints()) == NO_POINTS_TEXT
     assert points_reply_for(NotRegistered()) == NOT_REGISTERED
     assert points_reply_for(Ambiguous()) == CANNOT_CONFIRM_POINTS
 
 
-def test_reminder_only_below_20():
-    assert points_reply_for(PointsFound(19.0)).endswith("\n\n" + POINTS_BELOW_GOAL)
-    assert points_reply_for(PointsFound(19.5)).endswith("\n\n" + POINTS_BELOW_GOAL)
-    assert POINTS_BELOW_GOAL not in points_reply_for(PointsFound(20.0))
-    assert POINTS_BELOW_GOAL not in points_reply_for(PointsFound(20.5))
+@pytest.mark.parametrize("balance,shown,filled,percent,status", [
+    (0.0, "0/20", 0, "0%", "စတင်စုဆောင်း"),
+    (0.5, "0.5/20", 0, "2.5%", "19.5 ပွိုင့်"),
+    (6.0, "6/20", 3, "30%", "14 ပွိုင့်"),
+    (10.0, "10/20", 5, "50%", "လမ်းတစ်ဝက် ရောက်လာပါပြီ"),
+    (13.0, "13/20", 6, "65%", "လမ်းတစ်ဝက် ကျော်လာပါပြီ"),
+    (15.0, "15/20", 7, "75%", "ပန်းတိုင်နဲ့ နီးလာပါပြီ"),
+    (19.0, "19/20", 9, "95%", "1 ပွိုင့်ရတဲ့ Event"),
+    (19.5, "19.5/20", 9, "97.5%", "<b>0.5 ပွိုင့်</b>"),
+    (19.99, "19.99/20", 9, "99.95%", "<b>0.01 ပွိုင့်</b>"),
+    (20.0, "20/20", 10, "100%", "ဂုဏ်ယူပါတယ်"),
+    (20.5, "20.5", 10, "100%", "<b>0.5 ပွိုင့်</b> ပိုရရှိ"),
+    (38.0, "38", 10, "100%", "<b>18 ပွိုင့်</b> ပိုရရှိ"),
+])
+def test_progress_messages(balance, shown, filled, percent, status):
+    text = points_reply_for(PointsFound(balance))
+    assert f"MMDT Points — {shown}</b>" in text
+    assert "🟩" * filled + "⬜" * (10 - filled) + " " + percent in text.splitlines()
+    assert status in text
+    if balance == 0:
+        assert "+1 ပွိုင့်" in text and "+5 ပွိုင့်" in text
+    if balance == 0 or balance >= 19:
+        assert "ရွေးချယ်စရာတွေ" not in text
+
+
+@pytest.mark.parametrize("balance,attendance,mixed,facilitation", [
+    (6.0, 14, (2, 4), 3),
+    (10.0, 10, (1, 5), 2),
+    (13.0, 7, (1, 2), 2),
+    (14.5, 6, (1, 1), 2),
+    (15.0, 5, None, 1),
+    (18.5, 2, None, 1),
+])
+def test_suggested_plans_round_up_to_whole_events(balance, attendance, mixed, facilitation):
+    text = points_reply_for(PointsFound(balance))
+    assert f"📖 Event {attendance} ခု" in text
+    assert f"🎤 Facilitator အဖြစ် {facilitation} ကြိမ်" in text
+    assert "Event အလိုက် ကွာခြားနိုင်ပါတယ်" in text
+    if mixed:
+        assert f"🤝 Facilitator အဖြစ် {mixed[0]} ကြိမ် ကူညီပြီး Event {mixed[1]} ခု" in text
+    else:
+        assert "🤝" not in text
 
 
 # --- expiry wording -------------------------------------------------------------
