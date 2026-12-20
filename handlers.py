@@ -49,9 +49,7 @@ POINTS_GOAL = 20
 ATTENDANCE_POINTS = 1
 FACILITATOR_POINTS = 5
 REWARD_NOTE = "💡 ရရှိနိုင်တဲ့ ပွိုင့်တွေက Event အလိုက် ကွာခြားနိုင်ပါတယ်။"
-EVENTS_KEYBOARD = InlineKeyboardMarkup([[
-    InlineKeyboardButton("📅 MMDT Events တွေ ကြည့်မယ်", url="https://mmdt-events.istarvz.com/"),
-]])
+EVENTS_LINK = '<a href="https://mmdt-events.istarvz.com/">📅 MMDT Events တွေ ကြည့်မယ်</a>'
 TRY_LATER ="ကျွန်တော်နည်းနည်းအယ်ရာတက်နေလို့ ခနစောင့်ပြီးပြန်မေးပေးပါဗျာ။"
 
 
@@ -91,7 +89,7 @@ def _plans(remaining: Decimal) -> str:
             f"🤝 Facilitator အဖြစ် {mixed_facilitations} ကြိမ် ကူညီပြီး "
             f"Event {mixed_attendances} ခု တက်ရောက်မယ်"
         )
-    lines.append(f"🎤 Facilitator အဖြစ် {facilitations} ကြိမ် ပါဝင်ကူညီမယ်")
+    lines.append(f"🧑‍🏫 Facilitator အဖြစ် {facilitations} ကြိမ် ပါဝင်ကူညီမယ်")
     return "\n".join(lines)
 
 
@@ -148,7 +146,7 @@ def _points_progress(balance: float) -> str:
 
 def points_reply_for(result: PointsResult) -> str:
     if isinstance(result, PointsFound):
-        return _points_progress(result.points)
+        return f"{_points_progress(result.points)}\n\n{EVENTS_LINK}"
     if isinstance(result, NotRegistered):
         return NOT_REGISTERED
     if isinstance(result, NoPoints):
@@ -187,7 +185,7 @@ async def _lookup_reply(
             result = await directory.lookup_points(user.username)
             text = points_reply_for(result)
             if isinstance(result, PointsFound):
-                options = {"reply_markup": EVENTS_KEYBOARD, "parse_mode": ParseMode.HTML}
+                options.update(parse_mode=ParseMode.HTML, disable_web_page_preview=True)
             return text, options
         return reply_for(await directory.lookup(user.username)), options
     except SourceUnavailable:

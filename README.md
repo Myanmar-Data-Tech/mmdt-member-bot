@@ -7,7 +7,7 @@ A Telegram bot for Myanmar Data Tech (MMDT) members. A member asks about their o
 Two actions, in a direct message or in a registered private group:
 
 - **My expiry** (`/expiry`): the member's own membership expiry date.
-- **My MMDT point** (`/points`): the member's own MMDT points. Below 20 points, the reply also reminds the member to reach 20 before the next April.
+- **My MMDT point** (`/points`): shows the member's balance and a progress bar toward the 20-point renewal goal. Below the goal, the reply suggests ways to earn the remaining points. The message ends with a link to MMDT Events. In a direct message, the My expiry and My MMDT point buttons stay available below the reply.
 
 The bot only ever replies with the asker's own `expired_date` or `mem_points`, never a name, email or status. A username that is not in the sheet gets a "not registered" message.
 

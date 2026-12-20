@@ -80,16 +80,13 @@ CASES = [  # (username, expected balance or error message)
 def assert_points_response(sent, expected, private):
     text = sent.args[0]
     markup = sent.kwargs.get("reply_markup")
+    assert markup == (handlers.keyboard() if private else None)
     if isinstance(expected, str):
         assert text == expected
-        assert markup == (handlers.keyboard() if private else None)
         return
     assert text == points_reply_for(PointsFound(expected))
     assert sent.kwargs["parse_mode"] == "HTML"
-    ((button,),) = markup.inline_keyboard
-    assert button.url == "https://mmdt-events.istarvz.com/"
-    assert button.text == "📅 MMDT Events တွေ ကြည့်မယ်"
-    assert button.callback_data is None
+    assert text.endswith('<a href="https://mmdt-events.istarvz.com/">📅 MMDT Events တွေ ကြည့်မယ်</a>')
 
 
 @pytest.mark.parametrize("username,expected", CASES)
@@ -225,7 +222,7 @@ def test_points_command_is_registered_and_welcome_mentions_both():
 
 
 @pytest.mark.parametrize("balance", [20.0, 38.0])
-def test_goal_reached_button_shows_only_events_link(balance):
+def test_goal_reached_in_dm_keeps_member_buttons_and_events_link(balance):
     d = Mock()
     d.lookup_points = AsyncMock(return_value=PointsFound(balance))
     dm = button_update(USER, "private", "alice_fake")
@@ -278,7 +275,7 @@ def test_progress_messages(balance, shown, filled, percent, status):
 def test_suggested_plans_round_up_to_whole_events(balance, attendance, mixed, facilitation):
     text = points_reply_for(PointsFound(balance))
     assert f"📖 Event {attendance} ခု" in text
-    assert f"🎤 Facilitator အဖြစ် {facilitation} ကြိမ်" in text
+    assert f"🧑‍🏫 Facilitator အဖြစ် {facilitation} ကြိမ်" in text
     assert "Event အလိုက် ကွာခြားနိုင်ပါတယ်" in text
     if mixed:
         assert f"🤝 Facilitator အဖြစ် {mixed[0]} ကြိမ် ကူညီပြီး Event {mixed[1]} ခု" in text
