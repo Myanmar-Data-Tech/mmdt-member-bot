@@ -53,6 +53,8 @@ ATTENDANCE_POINTS = 1
 FACILITATOR_POINTS = 5
 REWARD_NOTE = "💡 ရရှိနိုင်တဲ့ ပွိုင့်တွေက Event အလိုက် ကွာခြားနိုင်ပါတယ်။"
 EVENTS_LINK_TEXT = "📅 MMDT Events တွေ ကြည့်မယ်"
+# Private pop-up for a member who taps a button on another member's group /start reply.
+BUTTON_NOT_YOURS = "ဒီခလုတ်က တခြားသူရဲ့ /start အတွက်ပါဗျာ။ ကိုယ်တိုင်စစ်ချင်ရင် /start (သို့) /expiry, /points ကိုရိုက်ပေးပါဗျာ။"
 TRY_LATER = "ကျွန်တော်နည်းနည်းအယ်ရာတက်နေလို့ ခနစောင့်ပြီးပြန်မေးပေးပါဗျာ။"
 
 
@@ -242,9 +244,31 @@ async def points_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     await _command(update, context, True)
 
 
+def _is_other_members_button(message, clicker) -> bool:
+    """True when a group button was posted in reply to another member's /start.
+
+    The group /start reply is a reply to the /start message, so its sender is the only person
+    the buttons belong to. If that sender cannot be read (no reply_to_message, for example
+    because the /start message was deleted), the button is not treated as locked.
+    """
+    if message.chat.type == "private" or clicker is None:
+        return False
+    origin = getattr(message, "reply_to_message", None)
+    requester_id = getattr(getattr(origin, "from_user", None), "id", None)
+    if not isinstance(requester_id, int) or isinstance(requester_id, bool):
+        return False
+    return clicker.id != requester_id
+
+
 async def _callback(update: Update, context: ContextTypes.DEFAULT_TYPE, points: bool) -> None:
     query = update.callback_query
     message = query.message
+    if message is not None and message.is_accessible:
+        if (_chat_kind(context, message.chat) == "group"
+                and _is_other_members_button(message, query.from_user)):
+            # Private pop-up for the tapper only: no Sheet lookup and nothing posted in the group.
+            await query.answer(BUTTON_NOT_YOURS, show_alert=True)
+            return
     await query.answer()  # always clear the spinner; never put text in front of a group
     if message is None or not message.is_accessible:
         return
