@@ -235,6 +235,17 @@ def test_goal_reached_in_dm_keeps_member_buttons_and_events_link(balance):
 
 
 # --- reply text ---------------------------------------------------------------
+def test_events_link_uses_configured_url_and_escapes_it():
+    ctx = make_ctx()
+    ctx.application.bot_data["events_url"] = 'https://events.example.test/?a=1&b="2"'
+    update = command_update(USER, "private", "alice_fake")
+    run(handlers.points_command(update, ctx))
+    assert asked(update).endswith(
+        '<a href="https://events.example.test/?a=1&amp;b=&quot;2&quot;">'
+        "📅 MMDT Events တွေ ကြည့်မယ်</a>"
+    )
+
+
 def test_points_reply_for_missing_or_ambiguous_data():
     assert points_reply_for(NoPoints()) == NO_POINTS_TEXT
     assert points_reply_for(NotRegistered()) == NOT_REGISTERED

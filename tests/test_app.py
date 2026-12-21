@@ -5,7 +5,7 @@ import pytest
 from starlette.testclient import TestClient
 
 import app as app_module
-from config import Settings
+from config import DEFAULT_EVENTS_URL, Settings
 
 SECRET = "test-secret-0123456789"
 HEADERS = {"X-Telegram-Bot-Api-Secret-Token": SECRET, "Content-Type": "application/json"}
@@ -142,3 +142,26 @@ def test_settings_validation_names_the_variable_but_not_values(monkeypatch, env,
     with pytest.raises(RuntimeError) as err:
         Settings.from_env()
     assert problem in str(err.value) and SECRET not in str(err.value) and "1:x" not in str(err.value)
+
+
+def _required_env(monkeypatch):
+    for k, v in {"TELEGRAM_BOT_TOKEN": "1:x", "TELEGRAM_WEBHOOK_SECRET": SECRET,
+                 "SHEET_ID": "s", "SHEET_GID": "1", "ALLOWED_GROUP_IDS": "-1001"}.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.delenv("EVENTS_URL", raising=False)
+
+
+def test_events_url_defaults_and_can_be_overridden(monkeypatch):
+    _required_env(monkeypatch)
+    assert Settings.from_env().events_url == DEFAULT_EVENTS_URL
+    monkeypatch.setenv("EVENTS_URL", "")
+    assert Settings.from_env().events_url == DEFAULT_EVENTS_URL
+    monkeypatch.setenv("EVENTS_URL", " https://events.example.test/ ")
+    assert Settings.from_env().events_url == "https://events.example.test/"
+
+
+def test_events_url_must_be_https(monkeypatch):
+    _required_env(monkeypatch)
+    monkeypatch.setenv("EVENTS_URL", "http://events.example.test/")
+    with pytest.raises(RuntimeError, match="EVENTS_URL"):
+        Settings.from_env()

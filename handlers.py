@@ -11,6 +11,7 @@ Safety choices:
 """
 from __future__ import annotations
 
+import html
 import logging
 from datetime import date
 from decimal import Decimal
@@ -31,6 +32,7 @@ from telegram.ext import (
     filters,
 )
 
+from config import DEFAULT_EVENTS_URL
 from sheets import (Ambiguous, Found, NoDate, NoPoints, NotRegistered, PointsFound,
                     PointsResult, Result, SourceUnavailable)
 
@@ -49,7 +51,7 @@ POINTS_GOAL = 20
 ATTENDANCE_POINTS = 1
 FACILITATOR_POINTS = 5
 REWARD_NOTE = "💡 ရရှိနိုင်တဲ့ ပွိုင့်တွေက Event အလိုက် ကွာခြားနိုင်ပါတယ်။"
-EVENTS_LINK = '<a href="https://mmdt-events.istarvz.com/">📅 MMDT Events တွေ ကြည့်မယ်</a>'
+EVENTS_LINK_TEXT = "📅 MMDT Events တွေ ကြည့်မယ်"
 TRY_LATER ="ကျွန်တော်နည်းနည်းအယ်ရာတက်နေလို့ ခနစောင့်ပြီးပြန်မေးပေးပါဗျာ။"
 
 
@@ -144,9 +146,13 @@ def _points_progress(balance: float) -> str:
     return f"{summary}\n\n🎯 {status}\n\n{_plans(remaining)}\n\n{REWARD_NOTE}"
 
 
-def points_reply_for(result: PointsResult) -> str:
+def events_link(url: str = DEFAULT_EVENTS_URL) -> str:
+    return f'<a href="{html.escape(url, quote=True)}">{EVENTS_LINK_TEXT}</a>'
+
+
+def points_reply_for(result: PointsResult, events_url: str = DEFAULT_EVENTS_URL) -> str:
     if isinstance(result, PointsFound):
-        return f"{_points_progress(result.points)}\n\n{EVENTS_LINK}"
+        return f"{_points_progress(result.points)}\n\n{events_link(events_url)}"
     if isinstance(result, NotRegistered):
         return NOT_REGISTERED
     if isinstance(result, NoPoints):
@@ -183,7 +189,8 @@ async def _lookup_reply(
     try:
         if points:
             result = await directory.lookup_points(user.username)
-            text = points_reply_for(result)
+            events_url = context.application.bot_data.get("events_url", DEFAULT_EVENTS_URL)
+            text = points_reply_for(result, events_url)
             if isinstance(result, PointsFound):
                 options.update(
                     parse_mode=ParseMode.HTML,
