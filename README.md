@@ -21,6 +21,7 @@ Telegram  --webhook-->  Starlette app (app.py) on Cloud Run  --read-only-->  Goo
 - The app reads the members sheet with Application Default Credentials and the `spreadsheets.readonly` scope (no key files). Results are cached for 60 s, and stale data is served for up to 15 min if the sheet is unreachable.
 - **Who may ask** is decided only by the sheet: the sender's Telegram username (case-insensitive, without `@`) must appear in the `tele_name` column. The bot does not check group membership and needs no admin rights in groups.
 - **Registered groups**: the bot answers in groups listed in `ALLOWED_GROUP_IDS` and leaves any group that is not listed.
+- **Group buttons**: the buttons on the group `/start` reply only work for the member who sent `/start`. Anyone else who taps them gets a private pop-up telling them to run `/start`, `/expiry` or `/points` themselves; nothing is looked up or posted in the group. Direct messages are not affected.
 - Accepted risk: a person who takes over a former member's `@username`, or who is still listed in the sheet after leaving the group, can still read that row's expiry date and points (those two values only). The admin team keeps the sheet correct.
 
 ### Sheet layout
@@ -56,6 +57,7 @@ Environment variable names (see [.env.example](.env.example)):
 | `SHEET_ID` | Id of the members Google Sheet |
 | `SHEET_GID` | `gid` of the members tab |
 | `ALLOWED_GROUP_IDS` | Comma-separated chat ids of registered groups, for example `-1001234567890,-1009876543210`. Required; a bad or empty value stops startup |
+| `EVENTS_URL` | Optional `https://` link shown under the My MMDT point reply. Defaults to the MMDT Events site when unset |
 
 `PORT` is set by Cloud Run. `scripts/set_webhook.py` registers, inspects or removes the webhook by hand; the app never does.
 

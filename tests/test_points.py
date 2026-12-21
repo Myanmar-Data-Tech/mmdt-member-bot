@@ -86,7 +86,11 @@ def assert_points_response(sent, expected, private):
         return
     assert text == points_reply_for(PointsFound(expected))
     assert sent.kwargs["parse_mode"] == "HTML"
-    assert text.endswith('<a href="https://mmdt-events.istarvz.com/">📅 MMDT Events တွေ ကြည့်မယ်</a>')
+    assert sent.kwargs["link_preview_options"].is_disabled is True
+    assert "disable_web_page_preview" not in sent.kwargs
+    assert text.endswith(
+        '<a href="https://mmdt-events.istarvz.com/">📅 MMDT Events တွေ ကြည့်မယ်</a>'
+    )
 
 
 @pytest.mark.parametrize("username,expected", CASES)
@@ -233,6 +237,17 @@ def test_goal_reached_in_dm_keeps_member_buttons_and_events_link(balance):
 
 
 # --- reply text ---------------------------------------------------------------
+def test_events_link_uses_configured_url_and_escapes_it():
+    ctx = make_ctx()
+    ctx.application.bot_data["events_url"] = 'https://events.example.test/?a=1&b="2"'
+    update = command_update(USER, "private", "alice_fake")
+    run(handlers.points_command(update, ctx))
+    assert asked(update).endswith(
+        '<a href="https://events.example.test/?a=1&amp;b=&quot;2&quot;">'
+        "📅 MMDT Events တွေ ကြည့်မယ်</a>"
+    )
+
+
 def test_points_reply_for_missing_or_ambiguous_data():
     assert points_reply_for(NoPoints()) == NO_POINTS_TEXT
     assert points_reply_for(NotRegistered()) == NOT_REGISTERED
@@ -275,7 +290,7 @@ def test_progress_messages(balance, shown, filled, percent, status):
 def test_suggested_plans_round_up_to_whole_events(balance, attendance, mixed, facilitation):
     text = points_reply_for(PointsFound(balance))
     assert f"📖 Event {attendance} ခု" in text
-    assert f"🧑‍🏫 Facilitator အဖြစ် {facilitation} ကြိမ်" in text
+    assert f"🎤 Facilitator အဖြစ် {facilitation} ကြိမ်" in text
     assert "Event အလိုက် ကွာခြားနိုင်ပါတယ်" in text
     if mixed:
         assert f"🤝 Facilitator အဖြစ် {mixed[0]} ကြိမ် ကူညီပြီး Event {mixed[1]} ခု" in text

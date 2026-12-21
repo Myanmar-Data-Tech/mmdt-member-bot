@@ -9,6 +9,9 @@ from dataclasses import dataclass
 _SECRET_RE = re.compile(r"^[A-Za-z0-9_-]{16,256}$")
 
 
+DEFAULT_EVENTS_URL = "https://mmdt-events.istarvz.com/"
+
+
 @dataclass(frozen=True)
 class Settings:
     bot_token: str
@@ -19,6 +22,7 @@ class Settings:
     cache_ttl: float = 60.0  # seconds a snapshot is served without refetching
     stale_max: float = 900.0  # seconds a stale snapshot may be served if refresh fails
     max_body_bytes: int = 64 * 1024
+    events_url: str = DEFAULT_EVENTS_URL  # link shown under the points reply
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -37,12 +41,16 @@ class Settings:
             gid = int(os.environ["SHEET_GID"].strip())
         except ValueError as exc:
             raise RuntimeError("SHEET_GID must be an integer") from exc
+        events_url = os.environ.get("EVENTS_URL", "").strip() or DEFAULT_EVENTS_URL
+        if not events_url.startswith("https://"):
+            raise RuntimeError("EVENTS_URL must be an https:// link")
         return cls(
             bot_token=os.environ["TELEGRAM_BOT_TOKEN"].strip(),
             webhook_secret=secret,
             sheet_id=os.environ["SHEET_ID"].strip(),
             sheet_gid=gid,
             allowed_group_ids=parse_group_ids(os.environ["ALLOWED_GROUP_IDS"]),
+            events_url=events_url,
         )
 
 

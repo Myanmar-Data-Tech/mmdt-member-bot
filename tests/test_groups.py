@@ -4,6 +4,7 @@ import logging
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from telegram import Update
 from telegram.ext import ApplicationHandlerStop
 
 import handlers
@@ -138,6 +139,122 @@ def test_unlisted_user_group_button_gets_not_registered_as_reply():
     run(handlers.expiry_callback(update, make_ctx()))
     q.edit_message_text.assert_not_called()
     assert q.message.reply_text.call_args[0][0] == NOT_REGISTERED
+
+
+# --- group /start buttons are locked to the member who sent /start -----------------
+# Idea and first tests from PR 11 by Phyo-Myat-Oo, re-applied on the current handlers.
+def group_button_update(chat_id, chat_type, clicker_id, requester_id, username="alice_fake"):
+    """A button tap on a bot reply that answers a /start sent by `requester_id`."""
+    update = Mock()
+    q = update.callback_query
+    q.answer = AsyncMock()
+    q.edit_message_text = AsyncMock()
+    q.from_user.id, q.from_user.username = clicker_id, username
+    q.message.chat.type, q.message.chat.id = chat_type, chat_id
+    q.message.reply_to_message.from_user.id = requester_id
+    q.message.reply_text = AsyncMock()
+    return update, q
+
+
+@pytest.mark.parametrize("callback", ["expiry_callback", "points_callback"])
+def test_group_button_works_for_the_member_who_sent_start(callback):
+    update, q = group_button_update(G1, "supergroup", clicker_id=USER, requester_id=USER)
+    run(getattr(handlers, callback)(update, make_ctx()))
+    q.answer.assert_awaited_once_with()
+    q.message.reply_text.assert_called_once()
+    q.edit_message_text.assert_not_called()
+
+
+@pytest.mark.parametrize("callback,lookup", [("expiry_callback", "lookup"),
+                                             ("points_callback", "lookup_points")])
+def test_group_button_from_another_member_gets_private_alert_only(callback, lookup):
+    d = Mock()
+    setattr(d, lookup, AsyncMock())
+    update, q = group_button_update(G1, "supergroup", clicker_id=99, requester_id=USER)
+    run(getattr(handlers, callback)(update, make_ctx(dir_=d)))
+    q.answer.assert_awaited_once_with(handlers.BUTTON_NOT_YOURS, show_alert=True)
+    getattr(d, lookup).assert_not_called()
+    q.message.reply_text.assert_not_called()
+    q.edit_message_text.assert_not_called()
+
+
+def test_alert_asks_for_start_expiry_or_points():
+    for command in ("/start", "/expiry", "/points"):
+        assert command in handlers.BUTTON_NOT_YOURS
+
+
+def test_group_button_lock_works_on_a_deserialized_update():
+    parsed = Update.de_json(
+        {
+            "update_id": 1,
+            "callback_query": {
+                "id": "1",
+                "from": {"id": 99, "is_bot": False, "first_name": "Fake", "username": "bob_fake"},
+                "chat_instance": "x",
+                "data": handlers.EXPIRY_CALLBACK,
+                "message": {
+                    "message_id": 2,
+                    "date": 1700000001,
+                    "chat": {"id": G1, "type": "supergroup"},
+                    "reply_to_message": {
+                        "message_id": 1,
+                        "date": 1700000000,
+                        "chat": {"id": G1, "type": "supergroup"},
+                        "from": {"id": USER, "is_bot": False, "first_name": "Fake",
+                                 "username": "alice_fake"},
+                        "text": "/start",
+                    },
+                },
+            },
+        },
+        bot=None,
+    )
+    d = Mock()
+    d.lookup = AsyncMock()
+    update = Mock()
+    q = update.callback_query
+    q.answer = AsyncMock()
+    q.from_user = parsed.callback_query.from_user
+    q.message = parsed.callback_query.message
+    run(handlers.expiry_callback(update, make_ctx(dir_=d)))
+    q.answer.assert_awaited_once_with(handlers.BUTTON_NOT_YOURS, show_alert=True)
+    d.lookup.assert_not_called()
+
+
+@pytest.mark.parametrize("origin", [None, "no_sender", "bad_id"])
+def test_group_button_without_a_readable_requester_is_not_locked(origin):
+    """No reply_to_message (e.g. /start deleted) must not crash or block; the tapper only
+    ever sees their own data."""
+    update, q = group_button_update(G1, "supergroup", clicker_id=99, requester_id=USER,
+                                    username="alice_fake")
+    if origin is None:
+        q.message.reply_to_message = None
+    elif origin == "no_sender":
+        q.message.reply_to_message.from_user = None
+    else:
+        q.message.reply_to_message.from_user.id = "not-an-int"
+    run(handlers.expiry_callback(update, make_ctx()))
+    q.answer.assert_awaited_once_with()
+    assert q.message.reply_text.call_args[0][0] == DATE_TEXT
+
+
+def test_unregistered_group_button_stays_silent_for_other_member():
+    d = Mock()
+    d.lookup = AsyncMock()
+    update, q = group_button_update(OTHER, "supergroup", clicker_id=99, requester_id=USER)
+    run(handlers.expiry_callback(update, make_ctx(dir_=d)))
+    q.answer.assert_awaited_once_with()
+    d.lookup.assert_not_called()
+    q.message.reply_text.assert_not_called()
+
+
+@pytest.mark.parametrize("callback", ["expiry_callback", "points_callback"])
+def test_private_chat_button_is_never_locked(callback):
+    update, q = group_button_update(USER, "private", clicker_id=USER, requester_id=99)
+    run(getattr(handlers, callback)(update, make_ctx()))
+    q.answer.assert_awaited_once_with()
+    q.edit_message_text.assert_called_once()
+    q.message.reply_text.assert_not_called()
 
 
 def test_welcome_in_registered_group_and_dm_for_anyone():

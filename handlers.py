@@ -11,18 +11,19 @@ Safety choices:
 """
 from __future__ import annotations
 
+import html
 import logging
 from datetime import date
 from decimal import Decimal
 from math import ceil
 from typing import Optional
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions, Update
 from telegram.constants import ParseMode
 from telegram.error import BadRequest
 from telegram.ext import (
-    ApplicationHandlerStop,
     Application,
+    ApplicationHandlerStop,
     CallbackQueryHandler,
     CommandHandler,
     ContextTypes,
@@ -31,6 +32,7 @@ from telegram.ext import (
     filters,
 )
 
+from config import DEFAULT_EVENTS_URL
 from sheets import (Ambiguous, Found, NoDate, NoPoints, NotRegistered, PointsFound,
                     PointsResult, Result, SourceUnavailable)
 
@@ -39,21 +41,25 @@ log = logging.getLogger("mmdt_bot.handlers")
 EXPIRY_CALLBACK = "expiry"
 POINTS_CALLBACK = "points"
 
-
-CANNOT_CONFIRM_POINTS = "Member Point ရှာမတွေ့ပါဘူးဗျာ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
-NO_POINTS ="Member Point ရှာမတွေ့ပါဘူးဗျာ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
+# Reply texts. CANNOT_CONFIRM_POINTS (ambiguous rows) and NO_POINTS currently share wording.
+CANNOT_CONFIRM_POINTS ="Member Point ရှာမတွေ့ပါဘူးဗျာ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
+NO_POINTS = "Member Point ရှာမတွေ့ပါဘူးဗျာ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
 WELCOME = "MMDT Member Bot လေးကနေကြိုဆိုပါတယ်။ နေကောင်းကျန်းမာရဲ့လားဗျာ။"
 NOT_REGISTERED = "သင့်ရဲ့ telegram account နဲ့ membership ရှာလို့မတွေ့ပါဘူးဗျာ။Telegram Name Change ထားတာဆိုရင်တော့ပြောင်းတဲ့ Request တင်ရပါတယ်ဗျာ။ တင်ပြီးသားစစ်မရတာဆိုရင်တော့  Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
 CANNOT_CONFIRM = "သင့် membership အတွက် expiry date ကိုမတွေ့လို့ပါဗျာ ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
+# Points rules: balance needed for renewal, and what each kind of event is worth.
 POINTS_GOAL = 20
 ATTENDANCE_POINTS = 1
 FACILITATOR_POINTS = 5
 REWARD_NOTE = "💡 ရရှိနိုင်တဲ့ ပွိုင့်တွေက Event အလိုက် ကွာခြားနိုင်ပါတယ်။"
-EVENTS_LINK = '<a href="https://mmdt-events.istarvz.com/">📅 MMDT Events တွေ ကြည့်မယ်</a>'
-TRY_LATER ="ကျွန်တော်နည်းနည်းအယ်ရာတက်နေလို့ ခနစောင့်ပြီးပြန်မေးပေးပါဗျာ။"
+EVENTS_LINK_TEXT = "📅 MMDT Events တွေ ကြည့်မယ်"
+# Private pop-up for a member who taps a button on another member's group /start reply.
+BUTTON_NOT_YOURS = "ဒီခလုတ်က တခြားသူရဲ့ /start အတွက်ပါဗျာ။ ကိုယ်တိုင်စစ်ချင်ရင် /start (သို့) /expiry, /points ကိုရိုက်ပေးပါဗျာ။"
+TRY_LATER = "ကျွန်တော်နည်းနည်းအယ်ရာတက်နေလို့ ခနစောင့်ပြီးပြန်မေးပေးပါဗျာ။"
 
 
 def keyboard() -> InlineKeyboardMarkup:
+    """The two member buttons; callback data is constant and carries no user data."""
     return InlineKeyboardMarkup([[
         InlineKeyboardButton("📅 My expiry", callback_data=EXPIRY_CALLBACK),
         InlineKeyboardButton("⭐ My MMDT point", callback_data=POINTS_CALLBACK),
@@ -61,6 +67,7 @@ def keyboard() -> InlineKeyboardMarkup:
 
 
 def reply_for(result: Result, today: Optional[date] = None) -> str:
+    """Expiry reply text for a lookup result."""
     if isinstance(result, Found):
         verb = "expired" if result.expires < (today or date.today()) else "expires"
         return f"Your membership {verb} on {result.expires:%d-%b-%Y}."
@@ -70,6 +77,7 @@ def reply_for(result: Result, today: Optional[date] = None) -> str:
 
 
 def _amount(value: Decimal) -> str:
+    """Plain decimal text without trailing zeros (20.50 -> "20.5", 0 -> "0")."""
     return format(value.normalize(), "f") if value else "0"
 
 
@@ -89,11 +97,12 @@ def _plans(remaining: Decimal) -> str:
             f"🤝 Facilitator အဖြစ် {mixed_facilitations} ကြိမ် ကူညီပြီး "
             f"Event {mixed_attendances} ခု တက်ရောက်မယ်"
         )
-    lines.append(f"🧑‍🏫 Facilitator အဖြစ် {facilitations} ကြိမ် ပါဝင်ကူညီမယ်")
+    lines.append(f"🎤 Facilitator အဖြစ် {facilitations} ကြိမ် ပါဝင်ကူညီမယ်")
     return "\n".join(lines)
 
 
 def _points_progress(balance: float) -> str:
+    """HTML progress message for a balance: bar, status line and, below the goal, plans."""
     # Use decimal arithmetic so a balance of 19.99 shows exactly 0.01 remaining.
     points = Decimal(str(balance))
     remaining = POINTS_GOAL - points
@@ -144,9 +153,15 @@ def _points_progress(balance: float) -> str:
     return f"{summary}\n\n🎯 {status}\n\n{_plans(remaining)}\n\n{REWARD_NOTE}"
 
 
-def points_reply_for(result: PointsResult) -> str:
+def events_link(url: str = DEFAULT_EVENTS_URL) -> str:
+    """HTML anchor to the Events site; the URL is escaped for use inside an attribute."""
+    return f'<a href="{html.escape(url, quote=True)}">{EVENTS_LINK_TEXT}</a>'
+
+
+def points_reply_for(result: PointsResult, events_url: str = DEFAULT_EVENTS_URL) -> str:
+    """My MMDT point reply text; only a found balance is HTML (with the Events link)."""
     if isinstance(result, PointsFound):
-        return f"{_points_progress(result.points)}\n\n{EVENTS_LINK}"
+        return f"{_points_progress(result.points)}\n\n{events_link(events_url)}"
     if isinstance(result, NotRegistered):
         return NOT_REGISTERED
     if isinstance(result, NoPoints):
@@ -172,7 +187,10 @@ def _chat_kind(context: ContextTypes.DEFAULT_TYPE, chat) -> str:
 async def _lookup_reply(
     context: ContextTypes.DEFAULT_TYPE, chat, user, points: bool
 ) -> tuple[str, dict] | None:
-    """Choose the same text and Telegram options for a command or a button tap."""
+    """Choose the same text and Telegram options for a command or a button tap.
+
+    Returns None when the bot must stay silent (unregistered group or no sender).
+    """
     kind = _chat_kind(context, chat)
     if kind == "other" or user is None:
         return None
@@ -183,9 +201,13 @@ async def _lookup_reply(
     try:
         if points:
             result = await directory.lookup_points(user.username)
-            text = points_reply_for(result)
+            events_url = context.application.bot_data.get("events_url", DEFAULT_EVENTS_URL)
+            text = points_reply_for(result, events_url)
             if isinstance(result, PointsFound):
-                options.update(parse_mode=ParseMode.HTML, disable_web_page_preview=True)
+                options.update(
+                    parse_mode=ParseMode.HTML,
+                    link_preview_options=LinkPreviewOptions(is_disabled=True),
+                )
             return text, options
         return reply_for(await directory.lookup(user.username)), options
     except SourceUnavailable:
@@ -222,9 +244,31 @@ async def points_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     await _command(update, context, True)
 
 
+def _is_other_members_button(message, clicker) -> bool:
+    """True when a group button was posted in reply to another member's /start.
+
+    The group /start reply is a reply to the /start message, so its sender is the only person
+    the buttons belong to. If that sender cannot be read (no reply_to_message, for example
+    because the /start message was deleted), the button is not treated as locked.
+    """
+    if message.chat.type == "private" or clicker is None:
+        return False
+    origin = getattr(message, "reply_to_message", None)
+    requester_id = getattr(getattr(origin, "from_user", None), "id", None)
+    if not isinstance(requester_id, int) or isinstance(requester_id, bool):
+        return False
+    return clicker.id != requester_id
+
+
 async def _callback(update: Update, context: ContextTypes.DEFAULT_TYPE, points: bool) -> None:
     query = update.callback_query
     message = query.message
+    if message is not None and message.is_accessible:
+        if (_chat_kind(context, message.chat) == "group"
+                and _is_other_members_button(message, query.from_user)):
+            # Private pop-up for the tapper only: no Sheet lookup and nothing posted in the group.
+            await query.answer(BUTTON_NOT_YOURS, show_alert=True)
+            return
     await query.answer()  # always clear the spinner; never put text in front of a group
     if message is None or not message.is_accessible:
         return
