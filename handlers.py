@@ -13,9 +13,12 @@ from __future__ import annotations
 
 import logging
 from datetime import date
+from decimal import Decimal
+from math import ceil
 from typing import Optional
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.constants import ParseMode
 from telegram.error import BadRequest
 from telegram.ext import (
     ApplicationHandlerStop,
@@ -42,8 +45,11 @@ NO_POINTS ="Member Point ရှာမတွေ့ပါဘူးဗျာ။ Adm
 WELCOME = "MMDT Member Bot လေးကနေကြိုဆိုပါတယ်။ နေကောင်းကျန်းမာရဲ့လားဗျာ။"
 NOT_REGISTERED = "သင့်ရဲ့ telegram account နဲ့ membership ရှာလို့မတွေ့ပါဘူးဗျာ။Telegram Name Change ထားတာဆိုရင်တော့ပြောင်းတဲ့ Request တင်ရပါတယ်ဗျာ။ တင်ပြီးသားစစ်မရတာဆိုရင်တော့  Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
 CANNOT_CONFIRM = "သင့် membership အတွက် expiry date ကိုမတွေ့လို့ပါဗျာ ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
-POINTS_BELOW_GOAL = "နောက်တစ်ခေါက်သက်တမ်းတိုးဖိုးက ပွိုင့်၂၀ပြည့်မှရမှာနော် အတူတူကြိုးစားကြရအောင်လေဗျာ"
 POINTS_GOAL = 20
+ATTENDANCE_POINTS = 1
+FACILITATOR_POINTS = 5
+REWARD_NOTE = "💡 ရရှိနိုင်တဲ့ ပွိုင့်တွေက Event အလိုက် ကွာခြားနိုင်ပါတယ်။"
+EVENTS_LINK = '<a href="https://mmdt-events.istarvz.com/">📅 MMDT Events တွေ ကြည့်မယ်</a>'
 TRY_LATER ="ကျွန်တော်နည်းနည်းအယ်ရာတက်နေလို့ ခနစောင့်ပြီးပြန်မေးပေးပါဗျာ။"
 
 
@@ -63,14 +69,84 @@ def reply_for(result: Result, today: Optional[date] = None) -> str:
     return CANNOT_CONFIRM  # NoDate and Ambiguous: do not guess
 
 
+def _amount(value: Decimal) -> str:
+    return format(value.normalize(), "f") if value else "0"
+
+
+def _plans(remaining: Decimal) -> str:
+    """Show attendance, one mixed option when useful, and facilitation."""
+    attendances = ceil(remaining / ATTENDANCE_POINTS)
+    facilitations = ceil(remaining / FACILITATOR_POINTS)
+    lines = [
+        "<b>ပွိုင့်ပြည့်ဖို့ ရွေးချယ်စရာတွေ</b>",
+        f"📖 Event {attendances} ခု တက်ရောက်မယ်",
+    ]
+    if facilitations > 1:
+        mixed_facilitations = facilitations - 1
+        points_left = remaining - mixed_facilitations * FACILITATOR_POINTS
+        mixed_attendances = ceil(points_left / ATTENDANCE_POINTS)
+        lines.append(
+            f"🤝 Facilitator အဖြစ် {mixed_facilitations} ကြိမ် ကူညီပြီး "
+            f"Event {mixed_attendances} ခု တက်ရောက်မယ်"
+        )
+    lines.append(f"🧑‍🏫 Facilitator အဖြစ် {facilitations} ကြိမ် ပါဝင်ကူညီမယ်")
+    return "\n".join(lines)
+
+
+def _points_progress(balance: float) -> str:
+    # Use decimal arithmetic so a balance of 19.99 shows exactly 0.01 remaining.
+    points = Decimal(str(balance))
+    remaining = POINTS_GOAL - points
+    percent = min(points, Decimal(POINTS_GOAL)) * 100 / POINTS_GOAL
+    filled = int(percent // 10)
+    bar = "🟩" * filled + "⬜" * (10 - filled)
+    shown = _amount(points)
+    if points <= POINTS_GOAL:
+        shown += f"/{POINTS_GOAL}"
+    summary = f"⭐ <b>သင့်ရဲ့ MMDT Points — {shown}</b>\n{bar} {_amount(percent)}%"
+
+    if points == 0:
+        return (
+            f"🌱 <b>ပွိုင့်တွေ စတင်စုဆောင်းလိုက်ရအောင်!</b>\n\n{summary}\n\n"
+            f"Membership သက်တမ်းတိုးဖို့ {POINTS_GOAL} ပွိုင့် လိုအပ်ပါတယ်။\n\n"
+            "<b>ပွိုင့်တွေ ဘယ်လိုရနိုင်မလဲ?</b>\n"
+            f"• Event တစ်ခု တက်ရောက်ရင် +{ATTENDANCE_POINTS} ပွိုင့်\n"
+            f"• Facilitator အဖြစ် ပါဝင်ကူညီရင် +{FACILITATOR_POINTS} ပွိုင့်\n\n{REWARD_NOTE}"
+        )
+    if points > POINTS_GOAL:
+        return (
+            f"🌟 <b>ပါဝင်အားဖြည့်ပေးမှုအတွက် ကျေးဇူးတင်ပါတယ်!</b>\n\n{summary}\n\n"
+            "✅ သက်တမ်းတိုးဖို့ လိုအပ်တဲ့ ပွိုင့် ပြည့်ပါပြီ။\n"
+            f"🏆 သတ်မှတ်ချက်ထက် <b>{_amount(points - POINTS_GOAL)} ပွိုင့်</b> ပိုရရှိထားပါတယ်။\n\n"
+            "MMDT Community ရဲ့ လှုပ်ရှားမှုတွေမှာ ဆက်လက်ပါဝင်ပေးဖို့ ဖိတ်ခေါ်ပါတယ်။"
+        )
+    if points == POINTS_GOAL:
+        return (
+            f"🎉 <b>ဂုဏ်ယူပါတယ်!</b>\n\n{summary}\n\n"
+            "✅ Membership သက်တမ်းတိုးဖို့ လိုအပ်တဲ့ ပွိုင့် ပြည့်ပါပြီ။\n\n"
+            "MMDT Community မှာ တက်တက်ကြွကြွ ပါဝင်ပေးတဲ့အတွက် ကျေးဇူးတင်ပါတယ်။"
+        )
+
+    needed = f"<b>{_amount(remaining)} ပွိုင့်</b>"
+    if remaining <= ATTENDANCE_POINTS:
+        return (
+            f"🔥 <b>ပွိုင့်ပြည့်ဖို့ နည်းနည်းပဲ လိုပါတော့တယ်!</b>\n\n{summary}\n\n"
+            f"သက်တမ်းတိုးဖို့ {needed} ပဲ လိုပါတော့တယ်။\n"
+            f"{ATTENDANCE_POINTS} ပွိုင့်ရတဲ့ Event တစ်ခု တက်ရောက်လိုက်ရုံနဲ့ ပန်းတိုင်ရောက်နိုင်ပါပြီ။"
+        )
+    if remaining <= FACILITATOR_POINTS:
+        status = f"ပန်းတိုင်နဲ့ နီးလာပါပြီ။ နောက်ထပ် {needed} ပဲ လိုပါတော့တယ်။"
+    elif points >= POINTS_GOAL / 2:
+        halfway = "ရောက်လာပါပြီ" if points == POINTS_GOAL / 2 else "ကျော်လာပါပြီ"
+        status = f"လမ်းတစ်ဝက် {halfway}။ နောက်ထပ် {needed} လိုပါသေးတယ်။"
+    else:
+        status = f"သက်တမ်းတိုးဖို့ နောက်ထပ် {needed} လိုပါသေးတယ်။"
+    return f"{summary}\n\n🎯 {status}\n\n{_plans(remaining)}\n\n{REWARD_NOTE}"
+
+
 def points_reply_for(result: PointsResult) -> str:
     if isinstance(result, PointsFound):
-        points = result.points
-        shown = str(int(points)) if points.is_integer() else str(points)
-        text = f"သင့်ရဲ့ MMDT {'point' if points == 1 else 'points'} က {shown} ဖြစ်ပါတယ်။"
-        if points < POINTS_GOAL:
-            text += f"\n\n{POINTS_BELOW_GOAL}"
-        return text
+        return f"{_points_progress(result.points)}\n\n{EVENTS_LINK}"
     if isinstance(result, NotRegistered):
         return NOT_REGISTERED
     if isinstance(result, NoPoints):
@@ -93,47 +169,49 @@ def _chat_kind(context: ContextTypes.DEFAULT_TYPE, chat) -> str:
     return "other"
 
 
-async def _lookup_text(context: ContextTypes.DEFAULT_TYPE, username, points: bool = False) -> str:
-    if not username:
-        return NOT_REGISTERED
+async def _lookup_reply(
+    context: ContextTypes.DEFAULT_TYPE, chat, user, points: bool
+) -> tuple[str, dict] | None:
+    """Choose the same text and Telegram options for a command or a button tap."""
+    kind = _chat_kind(context, chat)
+    if kind == "other" or user is None:
+        return None
+    options: dict = {"reply_markup": keyboard() if kind == "private" else None}
+    if not user.username:
+        return NOT_REGISTERED, options
     directory = context.application.bot_data["directory"]
     try:
         if points:
-            return points_reply_for(await directory.lookup_points(username))
-        return reply_for(await directory.lookup(username))
+            result = await directory.lookup_points(user.username)
+            text = points_reply_for(result)
+            if isinstance(result, PointsFound):
+                options.update(parse_mode=ParseMode.HTML, disable_web_page_preview=True)
+            return text, options
+        return reply_for(await directory.lookup(user.username)), options
     except SourceUnavailable:
-        return TRY_LATER
+        return TRY_LATER, options
     except Exception as exc:  # never fall through to "not registered" on a fault
         log.error("lookup failed: %s", type(exc).__name__)
-        return TRY_LATER
-
-
-async def _text_for(update: Update, context: ContextTypes.DEFAULT_TYPE, chat, user, lookup: bool,
-                    points: bool = False):
-    """Text to send, or None to stay silent (unregistered groups, unknown chats)."""
-    if _chat_kind(context, chat) == "other" or user is None:
-        return None
-    return await _lookup_text(context, user.username, points) if lookup else WELCOME
+        return TRY_LATER, options
 
 
 async def welcome(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     message = update.message
     if message is None:
         return
-    text = await _text_for(update, context, update.effective_chat, update.effective_user, False)
-    if text is not None:
-        await message.reply_text(text, reply_markup=keyboard() if text == WELCOME else None)
+    if _chat_kind(context, update.effective_chat) != "other" and update.effective_user is not None:
+        await message.reply_text(WELCOME, reply_markup=keyboard())
 
 
 async def _command(update: Update, context: ContextTypes.DEFAULT_TYPE, points: bool) -> None:
     message = update.message
     if message is None:
         return
-    text = await _text_for(update, context, update.effective_chat, update.effective_user, True,
-                           points)
-    if text is not None:
+    reply = await _lookup_reply(context, update.effective_chat, update.effective_user, points)
+    if reply is not None:
+        text, options = reply
         log.info("points_lookup answered" if points else "expiry_lookup answered")
-        await message.reply_text(text, reply_markup=keyboard() if _is_private_chat(message) else None)
+        await message.reply_text(text, **options)
 
 
 async def expiry_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -144,10 +222,6 @@ async def points_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     await _command(update, context, True)
 
 
-def _is_private_chat(message) -> bool:
-    return message.chat.type == "private"
-
-
 async def _callback(update: Update, context: ContextTypes.DEFAULT_TYPE, points: bool) -> None:
     query = update.callback_query
     message = query.message
@@ -155,16 +229,17 @@ async def _callback(update: Update, context: ContextTypes.DEFAULT_TYPE, points: 
     if message is None or not message.is_accessible:
         return
     # The username/id used always come from the sender; callback data is not used.
-    text = await _text_for(update, context, message.chat, query.from_user, True, points)
-    if text is None:
+    reply = await _lookup_reply(context, message.chat, query.from_user, points)
+    if reply is None:
         return
+    text, options = reply
     log.info("points_lookup answered" if points else "expiry_lookup answered")
     if message.chat.type != "private":
         # Never edit the shared message in a group: reply to the button instead.
-        await message.reply_text(text)
+        await message.reply_text(text, **options)
         return
     try:
-        await query.edit_message_text(text, reply_markup=keyboard())
+        await query.edit_message_text(text, **options)
     except BadRequest as exc:  # e.g. "message is not modified" on a repeat tap
         log.info("edit skipped: %s", type(exc).__name__)
 
