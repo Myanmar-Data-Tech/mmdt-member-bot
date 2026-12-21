@@ -277,7 +277,7 @@ def test_progress_messages(balance, shown, filled, percent, status):
 def test_suggested_plans_round_up_to_whole_events(balance, attendance, mixed, facilitation):
     text = points_reply_for(PointsFound(balance))
     assert f"📖 Event {attendance} ခု" in text
-    assert f"🧑‍🏫 Facilitator အဖြစ် {facilitation} ကြိမ်" in text
+    assert f"🎤 Facilitator အဖြစ် {facilitation} ကြိမ်" in text
     assert "Event အလိုက် ကွာခြားနိုင်ပါတယ်" in text
     if mixed:
         assert f"🤝 Facilitator အဖြစ် {mixed[0]} ကြိမ် ကူညီပြီး Event {mixed[1]} ခု" in text

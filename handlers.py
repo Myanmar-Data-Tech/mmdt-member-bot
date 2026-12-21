@@ -89,7 +89,7 @@ def _plans(remaining: Decimal) -> str:
             f"🤝 Facilitator အဖြစ် {mixed_facilitations} ကြိမ် ကူညီပြီး "
             f"Event {mixed_attendances} ခု တက်ရောက်မယ်"
         )
-    lines.append(f"🧑‍🏫 Facilitator အဖြစ် {facilitations} ကြိမ် ပါဝင်ကူညီမယ်")
+    lines.append(f"🎤 Facilitator အဖြစ် {facilitations} ကြိမ် ပါဝင်ကူညီမယ်")
     return "\n".join(lines)
 
 
