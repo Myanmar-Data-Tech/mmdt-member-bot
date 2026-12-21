@@ -17,7 +17,7 @@ from decimal import Decimal
 from math import ceil
 from typing import Optional
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions, Update
 from telegram.constants import ParseMode
 from telegram.error import BadRequest
 from telegram.ext import (
@@ -185,7 +185,10 @@ async def _lookup_reply(
             result = await directory.lookup_points(user.username)
             text = points_reply_for(result)
             if isinstance(result, PointsFound):
-                options.update(parse_mode=ParseMode.HTML, disable_web_page_preview=True)
+                options.update(
+                    parse_mode=ParseMode.HTML,
+                    link_preview_options=LinkPreviewOptions(is_disabled=True),
+                )
             return text, options
         return reply_for(await directory.lookup(user.username)), options
     except SourceUnavailable:

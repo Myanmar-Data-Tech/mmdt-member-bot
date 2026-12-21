@@ -86,6 +86,8 @@ def assert_points_response(sent, expected, private):
         return
     assert text == points_reply_for(PointsFound(expected))
     assert sent.kwargs["parse_mode"] == "HTML"
+    assert sent.kwargs["link_preview_options"].is_disabled is True
+    assert "disable_web_page_preview" not in sent.kwargs
     assert text.endswith('<a href="https://mmdt-events.istarvz.com/">📅 MMDT Events တွေ ကြည့်မယ်</a>')
 
 
