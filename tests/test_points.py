@@ -88,7 +88,9 @@ def assert_points_response(sent, expected, private):
     assert sent.kwargs["parse_mode"] == "HTML"
     assert sent.kwargs["link_preview_options"].is_disabled is True
     assert "disable_web_page_preview" not in sent.kwargs
-    assert text.endswith('<a href="https://mmdt-events.istarvz.com/">📅 MMDT Events တွေ ကြည့်မယ်</a>')
+    assert text.endswith(
+        '<a href="https://mmdt-events.istarvz.com/">📅 MMDT Events တွေ ကြည့်မယ်</a>'
+    )
 
 
 @pytest.mark.parametrize("username,expected", CASES)

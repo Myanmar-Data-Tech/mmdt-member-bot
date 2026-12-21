@@ -22,8 +22,8 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOpti
 from telegram.constants import ParseMode
 from telegram.error import BadRequest
 from telegram.ext import (
-    ApplicationHandlerStop,
     Application,
+    ApplicationHandlerStop,
     CallbackQueryHandler,
     CommandHandler,
     ContextTypes,
@@ -41,21 +41,23 @@ log = logging.getLogger("mmdt_bot.handlers")
 EXPIRY_CALLBACK = "expiry"
 POINTS_CALLBACK = "points"
 
-
-CANNOT_CONFIRM_POINTS = "Member Point ရှာမတွေ့ပါဘူးဗျာ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
-NO_POINTS ="Member Point ရှာမတွေ့ပါဘူးဗျာ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
+# Reply texts. CANNOT_CONFIRM_POINTS (ambiguous rows) and NO_POINTS currently share wording.
+CANNOT_CONFIRM_POINTS ="Member Point ရှာမတွေ့ပါဘူးဗျာ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
+NO_POINTS = "Member Point ရှာမတွေ့ပါဘူးဗျာ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
 WELCOME = "MMDT Member Bot လေးကနေကြိုဆိုပါတယ်။ နေကောင်းကျန်းမာရဲ့လားဗျာ။"
 NOT_REGISTERED = "သင့်ရဲ့ telegram account နဲ့ membership ရှာလို့မတွေ့ပါဘူးဗျာ။Telegram Name Change ထားတာဆိုရင်တော့ပြောင်းတဲ့ Request တင်ရပါတယ်ဗျာ။ တင်ပြီးသားစစ်မရတာဆိုရင်တော့  Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
 CANNOT_CONFIRM = "သင့် membership အတွက် expiry date ကိုမတွေ့လို့ပါဗျာ ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
+# Points rules: balance needed for renewal, and what each kind of event is worth.
 POINTS_GOAL = 20
 ATTENDANCE_POINTS = 1
 FACILITATOR_POINTS = 5
 REWARD_NOTE = "💡 ရရှိနိုင်တဲ့ ပွိုင့်တွေက Event အလိုက် ကွာခြားနိုင်ပါတယ်။"
 EVENTS_LINK_TEXT = "📅 MMDT Events တွေ ကြည့်မယ်"
-TRY_LATER ="ကျွန်တော်နည်းနည်းအယ်ရာတက်နေလို့ ခနစောင့်ပြီးပြန်မေးပေးပါဗျာ။"
+TRY_LATER = "ကျွန်တော်နည်းနည်းအယ်ရာတက်နေလို့ ခနစောင့်ပြီးပြန်မေးပေးပါဗျာ။"
 
 
 def keyboard() -> InlineKeyboardMarkup:
+    """The two member buttons; callback data is constant and carries no user data."""
     return InlineKeyboardMarkup([[
         InlineKeyboardButton("📅 My expiry", callback_data=EXPIRY_CALLBACK),
         InlineKeyboardButton("⭐ My MMDT point", callback_data=POINTS_CALLBACK),
@@ -63,6 +65,7 @@ def keyboard() -> InlineKeyboardMarkup:
 
 
 def reply_for(result: Result, today: Optional[date] = None) -> str:
+    """Expiry reply text for a lookup result."""
     if isinstance(result, Found):
         verb = "expired" if result.expires < (today or date.today()) else "expires"
         return f"Your membership {verb} on {result.expires:%d-%b-%Y}."
@@ -72,6 +75,7 @@ def reply_for(result: Result, today: Optional[date] = None) -> str:
 
 
 def _amount(value: Decimal) -> str:
+    """Plain decimal text without trailing zeros (20.50 -> "20.5", 0 -> "0")."""
     return format(value.normalize(), "f") if value else "0"
 
 
@@ -96,6 +100,7 @@ def _plans(remaining: Decimal) -> str:
 
 
 def _points_progress(balance: float) -> str:
+    """HTML progress message for a balance: bar, status line and, below the goal, plans."""
     # Use decimal arithmetic so a balance of 19.99 shows exactly 0.01 remaining.
     points = Decimal(str(balance))
     remaining = POINTS_GOAL - points
@@ -147,10 +152,12 @@ def _points_progress(balance: float) -> str:
 
 
 def events_link(url: str = DEFAULT_EVENTS_URL) -> str:
+    """HTML anchor to the Events site; the URL is escaped for use inside an attribute."""
     return f'<a href="{html.escape(url, quote=True)}">{EVENTS_LINK_TEXT}</a>'
 
 
 def points_reply_for(result: PointsResult, events_url: str = DEFAULT_EVENTS_URL) -> str:
+    """My MMDT point reply text; only a found balance is HTML (with the Events link)."""
     if isinstance(result, PointsFound):
         return f"{_points_progress(result.points)}\n\n{events_link(events_url)}"
     if isinstance(result, NotRegistered):
@@ -178,7 +185,10 @@ def _chat_kind(context: ContextTypes.DEFAULT_TYPE, chat) -> str:
 async def _lookup_reply(
     context: ContextTypes.DEFAULT_TYPE, chat, user, points: bool
 ) -> tuple[str, dict] | None:
-    """Choose the same text and Telegram options for a command or a button tap."""
+    """Choose the same text and Telegram options for a command or a button tap.
+
+    Returns None when the bot must stay silent (unregistered group or no sender).
+    """
     kind = _chat_kind(context, chat)
     if kind == "other" or user is None:
         return None
