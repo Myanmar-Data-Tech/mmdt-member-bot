@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import html
 import logging
+from collections import OrderedDict
 from datetime import date
 from decimal import Decimal
 from math import ceil
@@ -38,11 +39,16 @@ from sheets import (Ambiguous, Found, NoDate, NoPoints, NotRegistered, PointsFou
 
 log = logging.getLogger("mmdt_bot.handlers")
 
+# Sender ids that are not one person: GroupAnonymousBot (anonymous admin), the channel bot
+# (a channel posting as itself) and Telegram's service account (linked-channel posts).
+SHARED_SENDER_IDS = frozenset({1087968824, 136817688, 777000})
+REQUESTERS_KEPT = 5000  # newest group /start replies whose requester is remembered
+
 EXPIRY_CALLBACK = "expiry"
 POINTS_CALLBACK = "points"
 
 # Reply texts. CANNOT_CONFIRM_POINTS (ambiguous rows) and NO_POINTS currently share wording.
-CANNOT_CONFIRM_POINTS ="Member Point ရှာမတွေ့ပါဘူးဗျာ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
+CANNOT_CONFIRM_POINTS = "Member Point ရှာမတွေ့ပါဘူးဗျာ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
 NO_POINTS = "Member Point ရှာမတွေ့ပါဘူးဗျာ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
 WELCOME = "MMDT Member Bot လေးကနေကြိုဆိုပါတယ်။ နေကောင်းကျန်းမာရဲ့လားဗျာ။"
 NOT_REGISTERED = "သင့်ရဲ့ telegram account နဲ့ membership ရှာလို့မတွေ့ပါဘူးဗျာ။Telegram Name Change ထားတာဆိုရင်တော့ပြောင်းတဲ့ Request တင်ရပါတယ်ဗျာ။ တင်ပြီးသားစစ်မရတာဆိုရင်တော့  Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
@@ -222,7 +228,8 @@ async def welcome(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if message is None:
         return
     if _chat_kind(context, update.effective_chat) != "other" and update.effective_user is not None:
-        await message.reply_text(WELCOME, reply_markup=keyboard())
+        sent = await message.reply_text(WELCOME, reply_markup=keyboard())
+        _remember_requester(context, update.effective_chat, sent, message)
 
 
 async def _command(update: Update, context: ContextTypes.DEFAULT_TYPE, points: bool) -> None:
@@ -244,18 +251,44 @@ async def points_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     await _command(update, context, True)
 
 
-def _is_other_members_button(message, clicker) -> bool:
-    """True when a group button was posted in reply to another member's /start.
+def _member_id(message) -> Optional[int]:
+    """Id of the one member who sent `message`, or None when it cannot be one person.
 
-    The group /start reply is a reply to the /start message, so its sender is the only person
-    the buttons belong to. If that sender cannot be read (no reply_to_message, for example
-    because the /start message was deleted), the button is not treated as locked.
+    Anonymous admins (GroupAnonymousBot), channels posting as themselves and Telegram's own
+    service sender all show a shared id that never matches the real person tapping a button.
+    """
+    user_id = getattr(getattr(message, "from_user", None), "id", None)
+    if not isinstance(user_id, int) or isinstance(user_id, bool) or user_id in SHARED_SENDER_IDS:
+        return None
+    return user_id
+
+
+def _remember_requester(context: ContextTypes.DEFAULT_TYPE, chat, sent, requester) -> None:
+    """Record who asked for the buttons on `sent` (None = not one person, so unlocked)."""
+    if chat is None or chat.type == "private" or sent is None:
+        return
+    known = context.application.bot_data.setdefault("button_requesters", OrderedDict())
+    known[(chat.id, sent.message_id)] = _member_id(requester)
+    while len(known) > REQUESTERS_KEPT:
+        known.popitem(last=False)
+
+
+def _is_other_members_button(context: ContextTypes.DEFAULT_TYPE, message, clicker) -> bool:
+    """True when a group button belongs to another member's /start.
+
+    The requester id saved when the bot sent the buttons is used. If there is none (for
+    example after a restart), the sender of the replied-to /start is used instead. If no single
+    member can be identified, the button is not locked.
     """
     if message.chat.type == "private" or clicker is None:
         return False
-    origin = getattr(message, "reply_to_message", None)
-    requester_id = getattr(getattr(origin, "from_user", None), "id", None)
-    if not isinstance(requester_id, int) or isinstance(requester_id, bool):
+    known = context.application.bot_data.get("button_requesters", {})
+    key = (message.chat.id, message.message_id)
+    if key in known:
+        requester_id = known[key]
+    else:
+        requester_id = _member_id(getattr(message, "reply_to_message", None))
+    if requester_id is None:
         return False
     return clicker.id != requester_id
 
@@ -263,14 +296,15 @@ def _is_other_members_button(message, clicker) -> bool:
 async def _callback(update: Update, context: ContextTypes.DEFAULT_TYPE, points: bool) -> None:
     query = update.callback_query
     message = query.message
-    if message is not None and message.is_accessible:
+    accessible = message is not None and message.is_accessible
+    if accessible:
         if (_chat_kind(context, message.chat) == "group"
-                and _is_other_members_button(message, query.from_user)):
+                and _is_other_members_button(context, message, query.from_user)):
             # Private pop-up for the tapper only: no Sheet lookup and nothing posted in the group.
             await query.answer(BUTTON_NOT_YOURS, show_alert=True)
             return
     await query.answer()  # always clear the spinner; never put text in front of a group
-    if message is None or not message.is_accessible:
+    if not accessible:
         return
     # The username/id used always come from the sender; callback data is not used.
     reply = await _lookup_reply(context, message.chat, query.from_user, points)
