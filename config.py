@@ -23,6 +23,7 @@ class Settings:
     stale_max: float = 900.0  # seconds a stale snapshot may be served if refresh fails
     max_body_bytes: int = 64 * 1024
     events_url: str = DEFAULT_EVENTS_URL  # link shown under the points reply
+    notification_secret: str = ""  # separate secret for the monthly notification endpoint
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -44,6 +45,11 @@ class Settings:
         events_url = os.environ.get("EVENTS_URL", "").strip() or DEFAULT_EVENTS_URL
         if not events_url.startswith("https://"):
             raise RuntimeError("EVENTS_URL must be an https:// link")
+        notification_secret = os.environ.get("MONTHLY_NOTIFICATION_SECRET", "").strip()
+        if notification_secret and not _SECRET_RE.match(notification_secret):
+            raise RuntimeError(
+                "MONTHLY_NOTIFICATION_SECRET must be 16-256 characters from A-Z a-z 0-9 _ -"
+            )
         return cls(
             bot_token=os.environ["TELEGRAM_BOT_TOKEN"].strip(),
             webhook_secret=secret,
@@ -51,6 +57,7 @@ class Settings:
             sheet_gid=gid,
             allowed_group_ids=parse_group_ids(os.environ["ALLOWED_GROUP_IDS"]),
             events_url=events_url,
+            notification_secret=notification_secret,
         )
 
 
