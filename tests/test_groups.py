@@ -238,6 +238,73 @@ def test_group_button_without_a_readable_requester_is_not_locked(origin):
     assert q.message.reply_text.call_args[0][0] == DATE_TEXT
 
 
+@pytest.mark.parametrize("shared_id", [1087968824, 136817688, 777000])
+@pytest.mark.parametrize("callback", ["expiry_callback", "points_callback"])
+def test_group_button_is_not_locked_when_start_came_from_anonymous_admin_or_channel(
+        shared_id, callback):
+    """Anonymous admin / channel senders show a shared id; the real person tapping never
+    matches it, so these buttons must stay open (the lookup still uses the tapper only)."""
+    update, q = group_button_update(G1, "supergroup", clicker_id=USER, requester_id=shared_id)
+    run(getattr(handlers, callback)(update, make_ctx()))
+    q.answer.assert_awaited_once_with()
+    q.message.reply_text.assert_called_once()
+
+
+def start_update(sender_id, chat_id=G1):
+    update = message_update(chat_id, "supergroup", user_id=sender_id)
+    update.message.from_user.id = sender_id
+    sent = Mock()
+    sent.message_id = 555
+    update.message.reply_text = AsyncMock(return_value=sent)
+    return update
+
+
+def tap_on_sent_start(clicker_id, reply_to_id):
+    """A tap on the bot's /start reply (message 555) whose reply_to_message says reply_to_id."""
+    update, q = group_button_update(G1, "supergroup", clicker_id=clicker_id,
+                                    requester_id=reply_to_id)
+    q.message.message_id = 555
+    return update, q
+
+
+def test_requester_saved_at_send_time_beats_a_misleading_reply_to_message():
+    ctx = make_ctx()
+    run(handlers.welcome(start_update(USER), ctx))
+    # reply_to_message points at somebody else (e.g. another bot's message); saved id wins.
+    update, q = tap_on_sent_start(clicker_id=USER, reply_to_id=1234)
+    run(handlers.expiry_callback(update, ctx))
+    q.answer.assert_awaited_once_with()
+    q.message.reply_text.assert_called_once()
+
+
+def test_saved_requester_still_locks_ordinary_other_members():
+    ctx = make_ctx()
+    run(handlers.welcome(start_update(USER), ctx))
+    update, q = tap_on_sent_start(clicker_id=99, reply_to_id=99)
+    run(handlers.expiry_callback(update, ctx))
+    q.answer.assert_awaited_once_with(handlers.BUTTON_NOT_YOURS, show_alert=True)
+    q.message.reply_text.assert_not_called()
+
+
+def test_start_from_anonymous_admin_leaves_buttons_unlocked_for_everyone():
+    ctx = make_ctx()
+    run(handlers.welcome(start_update(1087968824), ctx))
+    update, q = tap_on_sent_start(clicker_id=USER, reply_to_id=USER)
+    run(handlers.expiry_callback(update, ctx))
+    q.answer.assert_awaited_once_with()
+    q.message.reply_text.assert_called_once()
+
+
+def test_saved_requesters_are_bounded(monkeypatch):
+    monkeypatch.setattr(handlers, "REQUESTERS_KEPT", 2)
+    ctx = make_ctx()
+    for n in (1, 2, 3):
+        update = start_update(USER)
+        update.message.reply_text.return_value.message_id = n
+        run(handlers.welcome(update, ctx))
+    assert len(ctx.application.bot_data["button_requesters"]) == 2
+
+
 def test_unregistered_group_button_stays_silent_for_other_member():
     d = Mock()
     d.lookup = AsyncMock()
