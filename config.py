@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass
+from typing import Optional
 
 # Telegram allows A-Z a-z 0-9 _ - and 1-256 chars for the webhook secret token.
 _SECRET_RE = re.compile(r"^[A-Za-z0-9_-]{16,256}$")
@@ -23,6 +24,7 @@ class Settings:
     stale_max: float = 900.0  # seconds a stale snapshot may be served if refresh fails
     max_body_bytes: int = 64 * 1024
     events_url: str = DEFAULT_EVENTS_URL  # link shown under the points reply
+    clubs_gid: Optional[int] = None  # clubs tab in the same sheet; None turns /clubs off
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -44,6 +46,11 @@ class Settings:
         events_url = os.environ.get("EVENTS_URL", "").strip() or DEFAULT_EVENTS_URL
         if not events_url.startswith("https://"):
             raise RuntimeError("EVENTS_URL must be an https:// link")
+        clubs_gid = os.environ.get("CLUBS_GID", "").strip()
+        try:
+            clubs_gid = int(clubs_gid) if clubs_gid else None
+        except ValueError as exc:
+            raise RuntimeError("CLUBS_GID must be an integer") from exc
         return cls(
             bot_token=os.environ["TELEGRAM_BOT_TOKEN"].strip(),
             webhook_secret=secret,
@@ -51,6 +58,7 @@ class Settings:
             sheet_gid=gid,
             allowed_group_ids=parse_group_ids(os.environ["ALLOWED_GROUP_IDS"]),
             events_url=events_url,
+            clubs_gid=clubs_gid,
         )
 
 

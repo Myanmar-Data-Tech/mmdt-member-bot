@@ -1,10 +1,13 @@
-"""Read-only access to the members Google Sheet.
+"""Read-only access to the members Google Sheet and its optional clubs tab.
 
 Exposure note: the sheet is the master members sheet, so a Viewer share exposes every
 column. This module therefore (a) requests only the header row and the `tele_name`,
 `expired_date` and `mem_points` columns, found by header name, (b) keeps only
 username -> (date, points) in memory, and (c) never logs usernames, dates, points or
 response bodies.
+
+The clubs tab is read separately (own client and cache), so a problem there never affects
+the member lookups. Facilitator names and usernames are never logged either.
 """
 from __future__ import annotations
 
@@ -25,7 +28,9 @@ API = "https://sheets.googleapis.com/v4/spreadsheets"
 COL_USER = "tele_name"
 COL_EXPIRY = "expired_date"
 COL_POINTS = "mem_points"
-_WANTED = (COL_USER, COL_EXPIRY, COL_POINTS)
+COL_CLUB = "club"
+COL_CONTACT_NAME = "contact_name"
+COL_CONTACT_USER = "contact_username"
 _RETRY_STATUS = {429, 500, 502, 503, 504}
 
 
@@ -73,6 +78,13 @@ class NoPoints:  # registered, but mem_points is blank or not a valid number
 PointsResult = PointsFound | NotRegistered | NoPoints | Ambiguous
 
 _NUMBER_TEXT = re.compile(r"\d+(\.\d+)?")
+_TELEGRAM_USERNAME = re.compile(r"[A-Za-z0-9_]{4,32}")
+
+
+@dataclass(frozen=True)
+class Facilitator:
+    name: str  # may be empty when only a username is given
+    username: str  # without "@"; empty when blank or not a valid Telegram username
 
 
 def parse_points(value: Any) -> Optional[float]:
@@ -108,6 +120,11 @@ def normalize_username(value: Any) -> str:
     if s.startswith("@"):
         s = s[1:].strip()
     return s.casefold()
+
+
+def normalize_club(value: Any) -> str:
+    """Club cell -> key: "MindSpace Club", "mindspace" and "Mind Space" all give "mindspace"."""
+    return "".join(_text(value).casefold().split()).removesuffix("club")
 
 
 def _normalize_header(cell: Any) -> str:
@@ -169,6 +186,8 @@ def _quote_title(title: str) -> str:
 class SheetsClient:
     """Blocking client. `session` needs `.get(url, params=..., timeout=...)`."""
 
+    wanted: tuple[str, ...] = (COL_USER, COL_EXPIRY, COL_POINTS)  # columns read, by header
+
     def __init__(
         self,
         session,
@@ -183,7 +202,7 @@ class SheetsClient:
         self._timeout = timeout
         self._sleep = sleep
         self._title: Optional[str] = None
-        self._cols: Optional[tuple[int, int, int]] = None
+        self._cols: Optional[tuple[int, ...]] = None
 
     # -- HTTP -------------------------------------------------------------
     def _get(self, url: str, params) -> dict:
@@ -233,12 +252,11 @@ class SheetsClient:
                 return self._title
         raise SourceUnavailable("tab with the configured gid not found")
 
-    @staticmethod
-    def _find_columns(header_row: list[Any]) -> tuple[int, int, int]:
+    def _find_columns(self, header_row: list[Any]) -> tuple[int, ...]:
         names = [_normalize_header(c) for c in header_row]
         found = {}
         missing = []
-        for wanted in _WANTED:
+        for wanted in self.wanted:
             hits = [i for i, n in enumerate(names) if n == wanted]
             if len(hits) != 1:
                 missing.append(wanted)  # missing or duplicated; only our own names logged
@@ -246,7 +264,7 @@ class SheetsClient:
                 found[wanted] = hits[0]
         if missing:
             raise HeaderError("header problem for: " + ", ".join(missing))
-        return found[COL_USER], found[COL_EXPIRY], found[COL_POINTS]
+        return tuple(found[wanted] for wanted in self.wanted)
 
     # -- snapshot ----------------------------------------------------------
     def fetch(self) -> dict[str, list[tuple[Optional[date], Optional[float]]]]:
@@ -264,14 +282,15 @@ class SheetsClient:
             self._cols = None
             raise
 
-    def _fetch(self) -> dict[str, list[tuple[Optional[date], Optional[float]]]]:
+    def _read_rows(self) -> list[tuple[Any, ...]]:
+        """The wanted cells of every row below the header, in `wanted` order."""
         title = self._resolve_title()
         q = _quote_title(title)
         if self._cols is None:  # first use: learn column positions from the header only
             header = self._batch_get([f"{q}!1:1"])[0]
             self._cols = self._find_columns(header[0] if header else [])
         for _ in range(2):
-            header, users, expiries, points = self._batch_get(
+            header, *columns = self._batch_get(
                 [f"{q}!1:1"] + [f"{q}!{column_letter(c)}:{column_letter(c)}" for c in self._cols]
             )
             now_cols = self._find_columns(header[0] if header else [])
@@ -284,17 +303,38 @@ class SheetsClient:
         def cell(rows: list[list[Any]], i: int) -> Any:
             return rows[i][0] if i < len(rows) and rows[i] else ""
 
+        total = max(len(column) for column in columns)
+        return [tuple(cell(column, i) for column in columns)
+                for i in range(1, total)]  # row 0 is the header
+
+    def _fetch(self) -> dict[str, list[tuple[Optional[date], Optional[float]]]]:
         snapshot: dict[str, list[tuple[Optional[date], Optional[float]]]] = {}
-        total = max(len(users), len(expiries), len(points))
-        for i in range(1, total):  # row 0 is the header
-            key = normalize_username(cell(users, i))
+        for user, expiry, points in self._read_rows():
+            key = normalize_username(user)
             if key:
-                snapshot.setdefault(key, []).append(
-                    (parse_date(cell(expiries, i)), parse_points(cell(points, i)))
-                )
+                snapshot.setdefault(key, []).append((parse_date(expiry), parse_points(points)))
         if not snapshot:
             raise SourceUnavailable("sheet has no member rows")
         log.info("sheet refreshed: %d usernames", len(snapshot))
+        return snapshot
+
+
+class ClubsClient(SheetsClient):
+    """Reads the clubs tab: one row per facilitator."""
+
+    wanted = (COL_CLUB, COL_CONTACT_NAME, COL_CONTACT_USER)
+
+    def _fetch(self) -> dict[str, list[Facilitator]]:
+        snapshot: dict[str, list[Facilitator]] = {}
+        for club, name, username in self._read_rows():
+            key = normalize_club(club)
+            username = _text(username).strip().removeprefix("@")
+            if not _TELEGRAM_USERNAME.fullmatch(username):
+                username = ""
+            person = Facilitator(" ".join(_text(name).split()), username)
+            if key and (person.name or person.username):
+                snapshot.setdefault(key, []).append(person)
+        log.info("clubs refreshed: %d clubs", len(snapshot))
         return snapshot
 
 
@@ -318,8 +358,12 @@ def adc_client(sheet_id: str, gid: int) -> SheetsClient:
     return SheetsClient(_AdcSession(), sheet_id, gid)
 
 
-class MemberDirectory:
-    """Async lookups over a cached snapshot: 60 s fresh, single-flight refresh,
+def adc_clubs_client(sheet_id: str, gid: int) -> ClubsClient:
+    return ClubsClient(_AdcSession(), sheet_id, gid)
+
+
+class _CachedDirectory:
+    """Async access to a cached snapshot: 60 s fresh, single-flight refresh,
     stale data served for up to 15 minutes if refreshing fails."""
 
     def __init__(
@@ -361,6 +405,10 @@ class MemberDirectory:
             self._snapshot, self._at = snap, self._clock()
             return snap
 
+
+class MemberDirectory(_CachedDirectory):
+    """Member lookups by Telegram username."""
+
     async def _rows(self, username: Optional[str], field: int) -> Optional[list]:
         """The sender's values for one field (0 = date, 1 = points); None if not listed."""
         key = normalize_username(username)
@@ -368,6 +416,9 @@ class MemberDirectory:
             return None
         rows = (await self._snapshot_now()).get(key)
         return [r[field] for r in rows] if rows else None
+
+    async def is_member(self, username: Optional[str]) -> bool:
+        return await self._rows(username, 0) is not None
 
     async def lookup(self, username: Optional[str]) -> Result:
         values = await self._rows(username, 0)
@@ -386,3 +437,10 @@ class MemberDirectory:
             log.warning("ambiguous member rows: count=%d", len(values))  # no identifiers
             return Ambiguous()
         return NoPoints() if values[0] is None else PointsFound(values[0])
+
+
+class ClubDirectory(_CachedDirectory):
+    """Facilitators by club key (see `normalize_club`)."""
+
+    async def facilitators(self, club: str) -> list[Facilitator]:
+        return (await self._snapshot_now()).get(club, [])

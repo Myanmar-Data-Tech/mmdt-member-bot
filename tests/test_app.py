@@ -6,6 +6,7 @@ from starlette.testclient import TestClient
 
 import app as app_module
 from config import DEFAULT_EVENTS_URL, Settings
+from sheets import ClubDirectory
 
 SECRET = "test-secret-0123456789"
 HEADERS = {"X-Telegram-Bot-Api-Secret-Token": SECRET, "Content-Type": "application/json"}
@@ -165,3 +166,25 @@ def test_events_url_must_be_https(monkeypatch):
     monkeypatch.setenv("EVENTS_URL", "http://events.example.test/")
     with pytest.raises(RuntimeError, match="EVENTS_URL"):
         Settings.from_env()
+
+
+def test_clubs_gid_is_optional_and_must_be_an_integer(monkeypatch):
+    _required_env(monkeypatch)
+    monkeypatch.delenv("CLUBS_GID", raising=False)
+    assert Settings.from_env().clubs_gid is None
+    monkeypatch.setenv("CLUBS_GID", " ")
+    assert Settings.from_env().clubs_gid is None
+    monkeypatch.setenv("CLUBS_GID", " 0 ")  # 0 is a valid gid (the first tab)
+    assert Settings.from_env().clubs_gid == 0
+    monkeypatch.setenv("CLUBS_GID", "abc")
+    with pytest.raises(RuntimeError, match="CLUBS_GID") as err:
+        Settings.from_env()
+    assert "abc" not in str(err.value)
+
+
+@pytest.mark.parametrize("gid,enabled", [(None, False), (0, True), (7, True)])
+def test_clubs_directory_is_created_only_when_configured(gid, enabled):
+    fake = FakeApplication()
+    settings = Settings("1:fake", SECRET, "S", 1, clubs_gid=gid)
+    app_module.create_app(settings, application=fake, directory=object())
+    assert isinstance(fake.bot_data["clubs"], ClubDirectory) is enabled
