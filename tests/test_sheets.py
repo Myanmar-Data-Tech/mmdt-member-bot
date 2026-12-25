@@ -170,6 +170,17 @@ def test_lookup_points(name, expected):
     assert asyncio.run(d.lookup_points(name)) == expected
 
 
+def test_low_points_returns_only_unambiguous_balances_below_threshold():
+    _, d = make()
+    low = asyncio.run(d.low_points(3.0))
+    names_and_points = dict(low)
+    assert names_and_points["bob_fake"] == 1.0
+    assert names_and_points["zero_fake"] == 0.0
+    assert "same_fake" not in names_and_points
+    assert "dupe_pts_fake" not in names_and_points
+    assert "alice_fake" not in names_and_points
+
+
 def test_duplicate_rows_with_different_points_do_not_break_expiry():
     _, d = make()
     assert lookup(d, "dupe_pts_fake") == Found(date(2027, 4, 30))   # dates agree

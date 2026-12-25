@@ -1,5 +1,6 @@
 import json
 import pathlib
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from starlette.testclient import TestClient
@@ -113,6 +114,60 @@ def test_handler_failure_still_returns_200(parts):
 
     fake.process_update = boom
     assert post(client, update_json(11)).status_code == 200
+
+
+def test_monthly_notification_endpoint_auth_and_delivery():
+    secret = "notification-secret-012345"
+    settings = Settings(
+        bot_token="1:fake",
+        webhook_secret=SECRET,
+        sheet_id="S",
+        sheet_gid=1,
+        notification_secret=secret,
+    )
+    fake = FakeApplication()
+    fake.bot = Mock()
+    fake.bot.send_message = AsyncMock()
+    directory = Mock()
+    directory.low_points = AsyncMock(return_value=[("alice_fake", 1.0), ("nobody_here", 2.0)])
+
+    with TestClient(app_module.create_app(settings, application=fake, directory=directory)) as client:
+        forbidden = client.post("/notifications/monthly", headers={
+            "x-monthly-notification-secret": "wrong"
+        })
+        assert forbidden.status_code == 403
+
+        result = client.post("/notifications/monthly", headers={
+            "x-monthly-notification-secret": secret
+        })
+
+    assert result.status_code == 200
+    assert result.json() == {"sent": 0, "skipped": 2, "failed": 0}
+    fake.bot.send_message.assert_not_awaited()
+    directory.low_points.assert_awaited_once_with(3.0)
+
+
+def test_monthly_notification_endpoint_delivers_to_known_private_chat():
+    secret = "notification-secret-012345"
+    settings = Settings("1:fake", SECRET, "S", 1, notification_secret=secret)
+    fake = FakeApplication()
+    fake.bot = Mock()
+    fake.bot.send_message = AsyncMock()
+    directory = Mock()
+    directory.low_points = AsyncMock(return_value=[("alice_fake", 1.5)])
+
+    asgi = app_module.create_app(settings, application=fake, directory=directory)
+    asgi.app_state = getattr(asgi, "app_state", {})
+    fake.bot_data["private_chats"] = {"alice_fake": 42}
+
+    with TestClient(asgi) as client:
+        result = client.post("/notifications/monthly", headers={
+            "x-monthly-notification-secret": secret
+        })
+
+    assert result.status_code == 200
+    assert result.json() == {"sent": 1, "skipped": 0, "failed": 0}
+    fake.bot.send_message.assert_awaited_once_with(chat_id=42, text=app_module.LOW_POINTS_TEXT)
 
 
 def test_only_post_telegram_exists(parts):

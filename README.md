@@ -13,7 +13,7 @@ The bot only ever replies with the asker's own `expired_date` or `mem_points`, n
 
 ## How it works
 
-```
+```text
 Telegram  --webhook-->  Starlette app (app.py) on Cloud Run  --read-only-->  Google Sheets API
 ```
 
@@ -51,13 +51,14 @@ To try the bot against Telegram for real, create your own test bot with [BotFath
 Environment variable names (see [.env.example](.env.example)):
 
 | Name | Purpose |
-|---|---|
+| --- | --- |
 | `TELEGRAM_BOT_TOKEN` | Bot token from BotFather (secret) |
 | `TELEGRAM_WEBHOOK_SECRET` | Secret the webhook header is checked against (secret) |
 | `SHEET_ID` | Id of the members Google Sheet |
 | `SHEET_GID` | `gid` of the members tab |
 | `ALLOWED_GROUP_IDS` | Comma-separated chat ids of registered groups, for example `-1001234567890,-1009876543210`. Required; a bad or empty value stops startup |
 | `EVENTS_URL` | Optional `https://` link shown under the My MMDT point reply. Defaults to the MMDT Events site when unset |
+| `MONTHLY_NOTIFICATION_SECRET` | Optional secret required to call `POST /notifications/monthly`. Use a 16-256 character random value |
 
 `PORT` is set by Cloud Run. `scripts/set_webhook.py` registers, inspects or removes the webhook by hand; the app never does.
 
@@ -68,6 +69,21 @@ Environment variable names (see [.env.example](.env.example)):
 3. Add the id to `ALLOWED_GROUP_IDS` (after a comma), redeploy, and re-run `python scripts/set_webhook.py set "$URL/telegram"` once so Telegram also sends `my_chat_member` updates.
 
 A wrong id, or a group that is later upgraded to a supergroup (it gets a new id), makes the bot treat that group as unregistered and leave it. Add the new id before or right after upgrading.
+
+### Month-end low-points notifications
+
+The bot can POST to `/notifications/monthly` once per month. It reads the existing `mem_points` balance, sends a private reminder when an unambiguous balance is below 3, and skips members whose private chat ID has not yet been seen by the bot.
+
+Private chat IDs are learned when a member uses `/start`, `/expiry`, `/points`, or a point/expiry button in a private chat. They are held in memory, so an instance restart requires members to interact once before notifications can reach them. Ambiguous sheet rows are not notified.
+
+Call the endpoint from Cloud Scheduler or another scheduler with:
+
+```text
+POST https://YOUR-CLOUD-RUN-URL/notifications/monthly
+x-monthly-notification-secret: YOUR-MONTHLY-NOTIFICATION-SECRET
+```
+
+Schedule it for the final day of each month. Configure `MONTHLY_NOTIFICATION_SECRET` in the deployment and in the scheduler request. The response contains only aggregate `sent`, `skipped`, and `failed` counts, with no member identifiers.
 
 ## Deployment
 

@@ -35,7 +35,7 @@ from telegram.ext import (
 
 from config import DEFAULT_EVENTS_URL
 from sheets import (Ambiguous, Found, NoDate, NoPoints, NotRegistered, PointsFound,
-                    PointsResult, Result, SourceUnavailable)
+                    PointsResult, Result, SourceUnavailable, normalize_username)
 
 log = logging.getLogger("mmdt_bot.handlers")
 
@@ -43,6 +43,7 @@ log = logging.getLogger("mmdt_bot.handlers")
 # (a channel posting as itself) and Telegram's service account (linked-channel posts).
 SHARED_SENDER_IDS = frozenset({1087968824, 136817688, 777000})
 REQUESTERS_KEPT = 5000  # newest group /start replies whose requester is remembered
+PRIVATE_CHATS_KEPT = 5000
 
 EXPIRY_CALLBACK = "expiry"
 POINTS_CALLBACK = "points"
@@ -175,6 +176,16 @@ def points_reply_for(result: PointsResult, events_url: str = DEFAULT_EVENTS_URL)
     return CANNOT_CONFIRM_POINTS  # Ambiguous: do not guess
 
 
+def _remember_private_chat(context: ContextTypes.DEFAULT_TYPE, chat, user) -> None:
+    """Map a known Telegram username to its private chat for later notifications."""
+    if chat is None or chat.type != "private" or user is None or not user.username:
+        return
+    known = context.application.bot_data.setdefault("private_chats", OrderedDict())
+    known[normalize_username(user.username)] = chat.id
+    while len(known) > PRIVATE_CHATS_KEPT:
+        known.popitem(last=False)
+
+
 def _is_registered_group(context: ContextTypes.DEFAULT_TYPE, chat_id) -> bool:
     return chat_id in context.application.bot_data["allowed_groups"]
 
@@ -201,6 +212,7 @@ async def _lookup_reply(
     if kind == "other" or user is None:
         return None
     options: dict = {"reply_markup": keyboard() if kind == "private" else None}
+    _remember_private_chat(context, chat, user)
     if not user.username:
         return NOT_REGISTERED, options
     directory = context.application.bot_data["directory"]
@@ -227,6 +239,7 @@ async def welcome(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     message = update.message
     if message is None:
         return
+    _remember_private_chat(context, update.effective_chat, update.effective_user)
     if _chat_kind(context, update.effective_chat) != "other" and update.effective_user is not None:
         sent = await message.reply_text(WELCOME, reply_markup=keyboard())
         _remember_requester(context, update.effective_chat, sent, message)

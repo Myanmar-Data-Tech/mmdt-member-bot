@@ -15,7 +15,7 @@ from typing import Optional
 
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import PlainTextResponse, Response
+from starlette.responses import JSONResponse, PlainTextResponse, Response
 from starlette.routing import Route
 from telegram import Update
 from telegram.ext import Application
@@ -27,6 +27,12 @@ from sheets import MemberDirectory, adc_client
 
 log = logging.getLogger("mmdt_bot.app")
 SECRET_HEADER = "x-telegram-bot-api-secret-token"
+NOTIFICATION_SECRET_HEADER = "x-monthly-notification-secret"
+LOW_POINTS_THRESHOLD = 3.0
+LOW_POINTS_TEXT = (
+    "MMDT Points reminder: your current points balance is below 3 points.\n"
+    "Join MMDT Events to earn more points."
+)
 
 
 class RecentIds:
@@ -66,6 +72,36 @@ def create_app(
     handlers.register(application)
     recent = RecentIds()
     expected = settings.webhook_secret.encode()
+
+    async def monthly_notifications(request: Request) -> Response:
+        if not settings.notification_secret:
+            return PlainTextResponse("notifications not configured", status_code=503)
+        provided = request.headers.get(NOTIFICATION_SECRET_HEADER, "")
+        if not hmac.compare_digest(provided.encode(), settings.notification_secret.encode()):
+            return PlainTextResponse("forbidden", status_code=403)
+
+        try:
+            low = await directory.low_points(LOW_POINTS_THRESHOLD)
+        except Exception:
+            log.error("monthly notification sheet lookup failed")
+            return JSONResponse({"sent": 0, "skipped": 0, "failed": 0}, status_code=503)
+
+        private_chats = application.bot_data.get("private_chats", {})
+        sent = 0
+        skipped = 0
+        failed = 0
+        for username, _points in low:
+            chat_id = private_chats.get(username)
+            if chat_id is None:
+                skipped += 1
+                continue
+            try:
+                await application.bot.send_message(chat_id=chat_id, text=LOW_POINTS_TEXT)
+                sent += 1
+            except Exception as exc:
+                failed += 1
+                log.error("monthly notification send failed: %s", type(exc).__name__)
+        return JSONResponse({"sent": sent, "skipped": skipped, "failed": failed})
 
     async def telegram(request: Request) -> Response:
         # 1. Authenticate before touching the body.
@@ -107,4 +143,10 @@ def create_app(
         finally:
             await application.shutdown()
 
-    return Starlette(routes=[Route("/telegram", telegram, methods=["POST"])], lifespan=lifespan)
+    return Starlette(
+        routes=[
+            Route("/telegram", telegram, methods=["POST"]),
+            Route("/notifications/monthly", monthly_notifications, methods=["POST"]),
+        ],
+        lifespan=lifespan,
+    )
