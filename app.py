@@ -23,7 +23,7 @@ from telegram.ext import Application
 import handlers
 import logging_utils
 from config import Settings
-from sheets import MemberDirectory, adc_client
+from sheets import ClubDirectory, MemberDirectory, adc_client, adc_clubs_client
 
 log = logging.getLogger("mmdt_bot.app")
 SECRET_HEADER = "x-telegram-bot-api-secret-token"
@@ -49,6 +49,7 @@ def create_app(
     settings: Optional[Settings] = None,
     application: Optional[Application] = None,
     directory: Optional[MemberDirectory] = None,
+    clubs: Optional[ClubDirectory] = None,
 ) -> Starlette:
     logging_utils.setup_logging()
     settings = settings or Settings.from_env()
@@ -60,7 +61,14 @@ def create_app(
             ttl=settings.cache_ttl,
             stale_max=settings.stale_max,
         )
+    if clubs is None and settings.clubs_gid is not None:
+        clubs = ClubDirectory(
+            adc_clubs_client(settings.sheet_id, settings.clubs_gid),
+            ttl=settings.cache_ttl,
+            stale_max=settings.stale_max,
+        )
     application.bot_data["directory"] = directory
+    application.bot_data["clubs"] = clubs  # None: /clubs is not registered
     application.bot_data["allowed_groups"] = frozenset(settings.allowed_group_ids)
     application.bot_data["events_url"] = settings.events_url
     handlers.register(application)

@@ -33,6 +33,7 @@ jobs:
       SHEET_ID: ${{ vars.SHEET_ID }}
       SHEET_GID: ${{ vars.SHEET_GID }}
       ALLOWED_GROUP_IDS: ${{ vars.ALLOWED_GROUP_IDS }}
+      CLUBS_GID: ${{ vars.CLUBS_GID }}  # optional; /clubs is off when not set
       TOKEN_SECRET_VERSION: ${{ vars.TOKEN_SECRET_VERSION || '1' }}
       WEBHOOK_SECRET_VERSION: ${{ vars.WEBHOOK_SECRET_VERSION || '1' }}
     steps:
@@ -69,7 +70,7 @@ jobs:
             --image "$IMAGE_REF" \
             --service-account "$RUNTIME_SA" \
             --set-secrets "TELEGRAM_BOT_TOKEN=telegram-bot-token:${TOKEN_SECRET_VERSION},TELEGRAM_WEBHOOK_SECRET=telegram-webhook-secret:${WEBHOOK_SECRET_VERSION}" \
-            --set-env-vars "^@^SHEET_ID=${SHEET_ID}@SHEET_GID=${SHEET_GID}@ALLOWED_GROUP_IDS=${ALLOWED_GROUP_IDS}" \
+            --set-env-vars "^@^SHEET_ID=${SHEET_ID}@SHEET_GID=${SHEET_GID}@ALLOWED_GROUP_IDS=${ALLOWED_GROUP_IDS}${CLUBS_GID:+@CLUBS_GID=${CLUBS_GID}}" \
             --min-instances 0 --max-instances 1 \
             --cpu 1 --memory 512Mi --concurrency 20 --timeout 60 \
             --quiet

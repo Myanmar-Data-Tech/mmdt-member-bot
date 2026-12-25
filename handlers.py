@@ -1,9 +1,13 @@
 """Telegram handlers. Two actions: "My expiry" (/expiry) and "My MMDT point" (/points), each as a
 command or a button. Replies contain only the asker's own date or points.
 
+"/clubs" (only when a clubs tab is configured) shows one button per club; a tap shows that
+club's facilitators. Only members listed in the Sheet can use it.
+
 Safety choices:
 - The username used for the lookup always comes from the Telegram sender
-  (`query.from_user`), never from callback data. The callback data is a constant.
+  (`query.from_user`), never from callback data. The callback data is a constant; for a
+  club button it only selects one of the clubs in CLUBS.
 - Who may ask is decided by the Sheet (the sender's username in `tele_name`), not by
   Telegram group membership, so the bot needs no admin rights. Groups not in
   ALLOWED_GROUP_IDS are ignored and left (a plain id lookup, no Telegram call).
@@ -34,8 +38,8 @@ from telegram.ext import (
 )
 
 from config import DEFAULT_EVENTS_URL
-from sheets import (Ambiguous, Found, NoDate, NoPoints, NotRegistered, PointsFound,
-                    PointsResult, Result, SourceUnavailable)
+from sheets import (Ambiguous, Facilitator, Found, NoDate, NoPoints, NotRegistered,
+                    PointsFound, PointsResult, Result, SourceUnavailable)
 
 log = logging.getLogger("mmdt_bot.handlers")
 
@@ -46,6 +50,14 @@ REQUESTERS_KEPT = 5000  # newest group /start replies whose requester is remembe
 
 EXPIRY_CALLBACK = "expiry"
 POINTS_CALLBACK = "points"
+CLUB_CALLBACK_PREFIX = "club:"
+
+# Club key (as in the clubs tab, see sheets.normalize_club) -> name shown to members.
+CLUBS = {
+    "mindspace": "MindSpace Club",
+    "ideaspace": "IdeaSpace Club",
+    "reading": "Reading Club",
+}
 
 # Reply texts. CANNOT_CONFIRM_POINTS (ambiguous rows) and NO_POINTS currently share wording.
 CANNOT_CONFIRM_POINTS = "Member Point ရှာမတွေ့ပါဘူးဗျာ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
@@ -61,6 +73,9 @@ REWARD_NOTE = "💡 ရရှိနိုင်တဲ့ ပွိုင့်�
 EVENTS_LINK_TEXT = "📅 MMDT Events တွေ ကြည့်မယ်"
 # Private pop-up for a member who taps a button on another member's group /start reply.
 BUTTON_NOT_YOURS = "ဒီခလုတ်က တခြားသူရဲ့ /start အတွက်ပါဗျာ။ ကိုယ်တိုင်စစ်ချင်ရင် /start (သို့) /expiry, /points ကိုရိုက်ပေးပါဗျာ။"
+CHOOSE_CLUB = "ဘယ် Club အကြောင်း သိချင်ပါသလဲဗျာ။"
+NO_FACILITATORS = "ဒီ Club အတွက် Facilitator စာရင်း မတွေ့သေးပါဘူးဗျာ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
+CLUB_BUTTON_NOT_YOURS = "ဒီခလုတ်က တခြားသူရဲ့ /clubs အတွက်ပါဗျာ။ ကိုယ်တိုင်ကြည့်ချင်ရင် /clubs ကိုရိုက်ပေးပါဗျာ။"
 TRY_LATER = "ကျွန်တော်နည်းနည်းအယ်ရာတက်နေလို့ ခနစောင့်ပြီးပြန်မေးပေးပါဗျာ။"
 
 
@@ -70,6 +85,26 @@ def keyboard() -> InlineKeyboardMarkup:
         InlineKeyboardButton("📅 My expiry", callback_data=EXPIRY_CALLBACK),
         InlineKeyboardButton("⭐ My MMDT point", callback_data=POINTS_CALLBACK),
     ]])
+
+
+def clubs_keyboard() -> InlineKeyboardMarkup:
+    """One button per club, each on its own row."""
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton(name, callback_data=CLUB_CALLBACK_PREFIX + key)]
+        for key, name in CLUBS.items()
+    ])
+
+
+def club_reply_for(club_name: str, facilitators: list[Facilitator]) -> str:
+    """Plain text (not HTML), because the names are free text from the Sheet."""
+    if not facilitators:
+        return f"{club_name}\n\n{NO_FACILITATORS}"
+    lines = []
+    for person in facilitators:
+        handle = f"@{person.username}" if person.username else ""
+        lines.append(f"• {person.name} ({handle})" if person.name and handle
+                     else f"• {person.name or handle}")
+    return f"{club_name} Facilitators\n\n" + "\n".join(lines)
 
 
 def reply_for(result: Result, today: Optional[date] = None) -> str:
@@ -274,10 +309,10 @@ def _remember_requester(context: ContextTypes.DEFAULT_TYPE, chat, sent, requeste
 
 
 def _is_other_members_button(context: ContextTypes.DEFAULT_TYPE, message, clicker) -> bool:
-    """True when a group button belongs to another member's /start.
+    """True when a group button belongs to another member's /start or /clubs.
 
     The requester id saved when the bot sent the buttons is used. If there is none (for
-    example after a restart), the sender of the replied-to /start is used instead. If no single
+    example after a restart), the sender of the replied-to command is used instead. If no single
     member can be identified, the button is not locked.
     """
     if message.chat.type == "private" or clicker is None:
@@ -293,25 +328,21 @@ def _is_other_members_button(context: ContextTypes.DEFAULT_TYPE, message, clicke
     return clicker.id != requester_id
 
 
-async def _callback(update: Update, context: ContextTypes.DEFAULT_TYPE, points: bool) -> None:
-    query = update.callback_query
+async def _accept_tap(query, context: ContextTypes.DEFAULT_TYPE, not_yours: str):
+    """Answer a button tap. Returns the button's message, or None when nothing more to do."""
     message = query.message
     accessible = message is not None and message.is_accessible
     if accessible:
         if (_chat_kind(context, message.chat) == "group"
                 and _is_other_members_button(context, message, query.from_user)):
             # Private pop-up for the tapper only: no Sheet lookup and nothing posted in the group.
-            await query.answer(BUTTON_NOT_YOURS, show_alert=True)
-            return
+            await query.answer(not_yours, show_alert=True)
+            return None
     await query.answer()  # always clear the spinner; never put text in front of a group
-    if not accessible:
-        return
-    # The username/id used always come from the sender; callback data is not used.
-    reply = await _lookup_reply(context, message.chat, query.from_user, points)
-    if reply is None:
-        return
-    text, options = reply
-    log.info("points_lookup answered" if points else "expiry_lookup answered")
+    return message if accessible else None
+
+
+async def _send_tap_reply(query, message, text: str, options: dict) -> None:
     if message.chat.type != "private":
         # Never edit the shared message in a group: reply to the button instead.
         await message.reply_text(text, **options)
@@ -322,12 +353,72 @@ async def _callback(update: Update, context: ContextTypes.DEFAULT_TYPE, points: 
         log.info("edit skipped: %s", type(exc).__name__)
 
 
+async def _callback(update: Update, context: ContextTypes.DEFAULT_TYPE, points: bool) -> None:
+    query = update.callback_query
+    message = await _accept_tap(query, context, BUTTON_NOT_YOURS)
+    if message is None:
+        return
+    # The username/id used always come from the sender; callback data is not used.
+    reply = await _lookup_reply(context, message.chat, query.from_user, points)
+    if reply is None:
+        return
+    text, options = reply
+    log.info("points_lookup answered" if points else "expiry_lookup answered")
+    await _send_tap_reply(query, message, text, options)
+
+
 async def expiry_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await _callback(update, context, False)
 
 
 async def points_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await _callback(update, context, True)
+
+
+async def _clubs_text(
+    context: ContextTypes.DEFAULT_TYPE, user, club: Optional[str] = None
+) -> str:
+    """The club question, or one club's facilitators; only for members listed in the Sheet."""
+    if not user.username:
+        return NOT_REGISTERED
+    try:
+        if not await context.application.bot_data["directory"].is_member(user.username):
+            return NOT_REGISTERED
+        if club is None:
+            return CHOOSE_CLUB
+        people = await context.application.bot_data["clubs"].facilitators(club)
+        return club_reply_for(CLUBS[club], people)
+    except SourceUnavailable:
+        return TRY_LATER
+    except Exception as exc:
+        log.error("clubs lookup failed: %s", type(exc).__name__)
+        return TRY_LATER
+
+
+async def clubs_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    message, chat, user = update.message, update.effective_chat, update.effective_user
+    if message is None or user is None or _chat_kind(context, chat) == "other":
+        return
+    text = await _clubs_text(context, user)
+    if text != CHOOSE_CLUB:
+        await message.reply_text(text)
+        return
+    sent = await message.reply_text(text, reply_markup=clubs_keyboard())
+    _remember_requester(context, chat, sent, message)
+
+
+async def club_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    message = await _accept_tap(query, context, CLUB_BUTTON_NOT_YOURS)
+    if message is None or _chat_kind(context, message.chat) == "other":
+        return
+    club = query.data.removeprefix(CLUB_CALLBACK_PREFIX)
+    if club not in CLUBS:
+        return
+    text = await _clubs_text(context, query.from_user, club)
+    log.info("club_lookup answered")
+    options = {"reply_markup": clubs_keyboard() if message.chat.type == "private" else None}
+    await _send_tap_reply(query, message, text, options)
 
 
 async def guard_groups(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -361,6 +452,13 @@ def register(application: Application) -> None:
     application.add_handler(
         CallbackQueryHandler(points_callback, pattern=f"^{POINTS_CALLBACK}$")
     )
+    if application.bot_data.get("clubs") is not None:
+        application.add_handler(CommandHandler("clubs", clubs_command, filters=chats))
+        application.add_handler(
+            CallbackQueryHandler(
+                club_callback, pattern=f"^{CLUB_CALLBACK_PREFIX}({'|'.join(CLUBS)})$"
+            )
+        )
     application.add_handler(
         MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.PRIVATE, welcome)
     )

@@ -52,6 +52,17 @@ FAKE_PRIVATE_VALUES = [v for row in ROWS for i, v in enumerate(row) if i in (1, 
 GID = 123456789
 TITLE = "members"
 
+CLUBS_GID = 987654321
+CLUBS_HEADER = ["club", "contact_name", "contact_username"]
+CLUBS_ROWS = [  # made-up facilitators; IdeaSpace has none on purpose
+    ["MindSpace Club", "Fake Host One", "@host_one_fake"],
+    ["mindspace", "Fake Host Two", "host_two_fake"],
+    ["Reading Club", "Fake Host Three", "not a username"],
+    ["reading", "", "@host_four_fake"],
+    ["reading", "", ""],
+    ["Unknown Club", "Fake Host Five", "@host_five_fake"],
+]
+
 
 class Resp:
     def __init__(self, status=200, body=None):

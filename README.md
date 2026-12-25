@@ -9,7 +9,11 @@ Two actions, in a direct message or in a registered private group:
 - **My expiry** (`/expiry`): the member's own membership expiry date.
 - **My MMDT point** (`/points`): shows the member's balance and a progress bar toward the 20-point renewal goal. Below the goal, the reply suggests ways to earn the remaining points. The message ends with a link to MMDT Events. In a direct message, the My expiry and My MMDT point buttons stay available below the reply.
 
-The bot only ever replies with the asker's own `expired_date` or `mem_points`, never a name, email or status. A username that is not in the sheet gets a "not registered" message.
+One optional action, when a clubs tab is configured:
+
+- **Clubs** (`/clubs`): shows a button for each club (MindSpace, IdeaSpace, Reading). Tapping one shows that club's facilitators.
+
+About members, the bot only ever replies with the asker's own `expired_date` or `mem_points`, never a name, email or status. The only names it shows are the facilitators listed in the clubs tab, and only to members in the sheet. A username that is not in the sheet gets a "not registered" message.
 
 ## How it works
 
@@ -21,7 +25,7 @@ Telegram  --webhook-->  Starlette app (app.py) on Cloud Run  --read-only-->  Goo
 - The app reads the members sheet with Application Default Credentials and the `spreadsheets.readonly` scope (no key files). Results are cached for 60 s, and stale data is served for up to 15 min if the sheet is unreachable.
 - **Who may ask** is decided only by the sheet: the sender's Telegram username (case-insensitive, without `@`) must appear in the `tele_name` column. The bot does not check group membership and needs no admin rights in groups.
 - **Registered groups**: the bot answers in groups listed in `ALLOWED_GROUP_IDS` and leaves any group that is not listed.
-- **Group buttons**: the buttons on the group `/start` reply only work for the member who sent `/start`. Anyone else who taps them gets a private pop-up telling them to run `/start`, `/expiry` or `/points` themselves; nothing is looked up or posted in the group. Direct messages are not affected.
+- **Group buttons**: the buttons on a group `/start` or `/clubs` reply only work for the member who sent that command. Anyone else who taps them gets a private pop-up telling them to run the command themselves; nothing is looked up or posted in the group. Direct messages are not affected.
 - Accepted risk: a person who takes over a former member's `@username`, or who is still listed in the sheet after leaving the group, can still read that row's expiry date and points (those two values only). The admin team keeps the sheet correct.
 
 ### Sheet layout
@@ -31,6 +35,20 @@ The first row of the tab must contain these headers (order is free; columns are 
 `id | full_name | email | cohort_id | tele_name | country | first_joined_date | latest_renew_date | expired_date | status | mem_points`
 
 The bot reads only the header row plus `tele_name`, `expired_date` and `mem_points`. `expired_date` is text such as `10-Mar-2025` (real date cells also work). `mem_points` is a number such as `19.0` or `1.5`; empty, non-numeric or negative values count as "no points". If a username appears on several rows with different values, the bot asks the member to contact the admin team. A missing or duplicated required header makes the bot answer "try again later".
+
+### Clubs tab (optional)
+
+A separate tab in the same Google Sheet, with one row per facilitator, so a club can have several:
+
+| club | contact_name | contact_username |
+|---|---|---|
+| MindSpace | Fake Name One | @fake_user_one |
+| MindSpace | Fake Name Two | @fake_user_two |
+| Reading | Fake Name Three | @fake_user_three |
+
+`club` is `MindSpace`, `IdeaSpace` or `Reading`; upper or lower case, spaces and a final "Club" do not matter. Rows for other clubs are not shown. Adding a club needs a new entry in `CLUBS` in `handlers.py`. List only facilitators who agreed to have their name and username shown to members.
+
+Set `CLUBS_GID` to the tab's `gid` to turn `/clubs` on. A problem with this tab never affects `/expiry` or `/points`.
 
 ## Quick start (local)
 
@@ -58,6 +76,7 @@ Environment variable names (see [.env.example](.env.example)):
 | `SHEET_GID` | `gid` of the members tab |
 | `ALLOWED_GROUP_IDS` | Comma-separated chat ids of registered groups, for example `-1001234567890,-1009876543210`. Required; a bad or empty value stops startup |
 | `EVENTS_URL` | Optional `https://` link shown under the My MMDT point reply. Defaults to the MMDT Events site when unset |
+| `CLUBS_GID` | Optional `gid` of the clubs tab in the same sheet. `/clubs` is off when unset |
 
 `PORT` is set by Cloud Run. `scripts/set_webhook.py` registers, inspects or removes the webhook by hand; the app never does.
 
