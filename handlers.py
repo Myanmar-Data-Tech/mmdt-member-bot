@@ -1,5 +1,6 @@
 """Telegram handlers. Two actions: "My expiry" (/expiry) and "My MMDT point" (/points), each as a
 command or a button. Replies contain only the asker's own date or points.
+/help is a fixed guide to the commands and never reads the Sheet.
 
 Safety choices:
 - The username used for the lookup always comes from the Telegram sender
@@ -62,6 +63,16 @@ EVENTS_LINK_TEXT = "📅 MMDT Events တွေ ကြည့်မယ်"
 # Private pop-up for a member who taps a button on another member's group /start reply.
 BUTTON_NOT_YOURS = "ဒီခလုတ်က တခြားသူရဲ့ /start အတွက်ပါဗျာ။ ကိုယ်တိုင်စစ်ချင်ရင် /start (သို့) /expiry, /points ကိုရိုက်ပေးပါဗျာ။"
 TRY_LATER = "ကျွန်တော်နည်းနည်းအယ်ရာတက်နေလို့ ခနစောင့်ပြီးပြန်မေးပေးပါဗျာ။"
+# Plain text: Telegram turns the commands into tappable links by itself.
+HELP = (
+    "🤖 MMDT Member Bot အသုံးပြုနည်း\n\n"
+    "/expiry – Membership ကုန်ဆုံးမယ့်ရက် ကြည့်မယ်\n"
+    "/points – ရရှိထားတဲ့ MMDT Points ကြည့်မယ်\n"
+    "/start – Bot ကို စတင်အသုံးပြုမယ်\n"
+    "/help – အသုံးပြုနည်း ပြန်ကြည့်မယ်\n\n"
+    "ℹ️ ကိုယ့် Telegram username နဲ့ ရှာပေးတာဖြစ်လို့ ကိုယ့်အချက်အလက်ကိုပဲ ကြည့်လို့ရပါတယ်ဗျာ။\n\n"
+    "❓ ရှာမတွေ့ရင် (သို့) username ပြောင်းထားရင် Admin Team ကို ဆက်သွယ်ပေးပါဗျာ။"
+)
 
 
 def keyboard() -> InlineKeyboardMarkup:
@@ -232,6 +243,18 @@ async def welcome(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         _remember_requester(context, update.effective_chat, sent, message)
 
 
+async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Fixed guide to the commands: no Sheet lookup, so people not in the Sheet can use it."""
+    message = update.message
+    if message is None:
+        return
+    kind = _chat_kind(context, update.effective_chat)
+    if kind == "other":
+        return
+    # Like /expiry and /points: buttons only in a direct message.
+    await message.reply_text(HELP, reply_markup=keyboard() if kind == "private" else None)
+
+
 async def _command(update: Update, context: ContextTypes.DEFAULT_TYPE, points: bool) -> None:
     message = update.message
     if message is None:
@@ -352,6 +375,7 @@ async def on_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
 def register(application: Application) -> None:
     application.add_handler(TypeHandler(Update, guard_groups), group=-1)
     chats = filters.ChatType.PRIVATE | filters.ChatType.GROUPS
+    application.add_handler(CommandHandler("help", help_command, filters=chats))
     application.add_handler(CommandHandler("start", welcome, filters=chats))
     application.add_handler(CommandHandler("expiry", expiry_command, filters=chats))
     application.add_handler(CommandHandler("points", points_command, filters=chats))
