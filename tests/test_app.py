@@ -1,5 +1,6 @@
 import json
 import pathlib
+from unittest.mock import Mock
 
 import pytest
 from starlette.testclient import TestClient
@@ -165,3 +166,30 @@ def test_events_url_must_be_https(monkeypatch):
     monkeypatch.setenv("EVENTS_URL", "http://events.example.test/")
     with pytest.raises(RuntimeError, match="EVENTS_URL"):
         Settings.from_env()
+
+
+def test_events_feed_url_is_optional_and_must_be_https(monkeypatch):
+    _required_env(monkeypatch)
+    monkeypatch.delenv("EVENTS_FEED_URL", raising=False)
+    assert Settings.from_env().events_feed_url == ""
+    monkeypatch.setenv("EVENTS_FEED_URL", " https://events.example.test/feed.xml ")
+    assert Settings.from_env().events_feed_url == "https://events.example.test/feed.xml"
+    monkeypatch.setenv("EVENTS_FEED_URL", "http://events.example.test/feed.xml")
+    with pytest.raises(RuntimeError, match="EVENTS_FEED_URL"):
+        Settings.from_env()
+
+
+def test_events_are_off_without_a_feed():
+    application = FakeApplication()
+    app_module.create_app(Settings("1:fake", SECRET, "S", 1), application=application,
+                          directory=object())
+    assert application.bot_data["events_directory"] is None
+
+
+def test_events_are_read_from_the_configured_feed(monkeypatch):
+    client = Mock()
+    monkeypatch.setattr(app_module, "feed_client", client)
+    settings = Settings("1:fake", SECRET, "S", 1,
+                        events_feed_url="https://events.example.test/feed.xml")
+    app_module.create_app(settings, application=FakeApplication(), directory=object())
+    client.assert_called_once_with("https://events.example.test/feed.xml")

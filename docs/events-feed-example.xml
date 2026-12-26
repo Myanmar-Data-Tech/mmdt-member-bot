@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Example of the feed /events reads. Made-up events only; the tests read this file.
+
+  It is ordinary RSS 2.0. RSS has no fields for fees, session dates or volunteer roles, so those
+  use the "mmdt" namespace below. The address must be https and answer without sign-in or
+  redirects. Send UTF-8, no DOCTYPE and at most 1 MB. Each upcoming event is one <item>:
+
+    title             required
+    link              required; https, the host written exactly as in the feed's address, at most 500
+                      characters
+    mmdt:status       open, pending or closed (ended and cancelled events are skipped)
+    mmdt:time         start-end in Myanmar time, 24-hour, e.g. 20:00-21:30
+    mmdt:session      one per session date, YYYY-MM-DD
+    mmdt:weekly       true if it repeats every week
+    mmdt:membersOnly  true if only members may join
+    mmdt:fee          "Free" or an amount; add who="Members" / who="Non-Members" if they differ
+    mmdt:role         one per volunteer role: name, points, open (places still open)
+
+  Everything except title and link is optional. Other RSS fields are ignored. With no upcoming
+  events, send the channel without items. Never put personal data in this feed.
+
+  A reply shows the 6 soonest events, with up to 2 fees and 3 open roles each.
+-->
+<rss version="2.0" xmlns:mmdt="https://mmdt-events.istarvz.com/ns/events">
+  <channel>
+    <title>MMDT EventHub</title>
+    <link>https://events.example/</link>
+    <description>Upcoming MMDT events</description>
+    <item>
+      <title>Example Reading Club</title>
+      <link>https://events.example/events/1</link>
+      <guid>https://events.example/events/1</guid>
+      <mmdt:status>open</mmdt:status>
+      <mmdt:time>19:00-21:00</mmdt:time>
+      <mmdt:session>2027-01-06</mmdt:session>
+      <mmdt:session>2027-01-13</mmdt:session>
+      <mmdt:weekly>true</mmdt:weekly>
+      <mmdt:membersOnly>true</mmdt:membersOnly>
+      <mmdt:fee>Free</mmdt:fee>
+      <mmdt:role name="Facilitator" points="5" open="2"/>
+      <mmdt:role name="MC" points="2.5" open="0"/>
+    </item>
+    <item>
+      <title>Example Workshop: R&amp;D</title>
+      <link>https://events.example/events/2</link>
+      <guid>https://events.example/events/2</guid>
+      <mmdt:status>pending</mmdt:status>
+      <mmdt:time>20:00-22:00</mmdt:time>
+      <mmdt:session>2027-01-09</mmdt:session>
+      <mmdt:fee who="Members">50,000 MMK</mmdt:fee>
+      <mmdt:fee who="Non-Members">100,000 MMK</mmdt:fee>
+    </item>
+  </channel>
+</rss>
