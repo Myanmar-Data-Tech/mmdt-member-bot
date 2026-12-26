@@ -140,6 +140,7 @@ export ALLOWED_GROUP_IDS=-1001234567890   # comma-separated chat ids of the regi
     | `GCP_WIF_PROVIDER` | `$WIF_PROVIDER` |
     | `SHEET_ID` / `SHEET_GID` | values above (Actions **variables**, not secrets; see "Switching to a new sheet") |
     | `ALLOWED_GROUP_IDS` | comma-separated ids of the registered private groups, e.g. `-1001234567890,-1009876543210` (required; the service will not start without it). Get an id by opening the group in web.telegram.org: `#-1234567890` in the URL means `-1001234567890`. Not secret. |
+    | `EVENTS_FEED_URL` | optional; `https://` address of the EventHub RSS feed for `/events`. Without it the command and its button are off. After setting it, redeploy and add `/events` to the bot's command list in BotFather. |
 
     After adding a group: add the bot to it as a normal member (**no admin rights needed**; the bot never asks Telegram who is in a group), update this variable, redeploy, and re-run `set_webhook.py set` (step 15's command) so `my_chat_member` updates are delivered. The bot leaves any group not in the list.
 
@@ -160,7 +161,7 @@ export ALLOWED_GROUP_IDS=-1001234567890   # comma-separated chat ids of the regi
     TELEGRAM_WEBHOOK_SECRET="$(gcloud secrets versions access latest --secret=telegram-webhook-secret)" \
       python scripts/set_webhook.py set "$URL/telegram"
     ```
-    The script prints no secrets: `url set: True`, pending updates, last error. Pending updates drain within seconds (Telegram holds them up to 24 h; none are dropped). Then smoke test with your own account: `/start`, tap **My expiry** and **My MMDT point** (and `/expiry` and `/points` in a registered group: no admin rights are needed, and a listed user gets the answer as a reply); a username not in the Sheet, or an account without a Telegram username, gets the "not registered" message, in a group and in DM; `curl -i -X POST "$URL/telegram"` returns 403.
+    The script prints no secrets: `url set: True`, pending updates, last error. Pending updates drain within seconds (Telegram holds them up to 24 h; none are dropped). Then smoke test with your own account: `/start`, tap **My expiry** and **My MMDT point** (and `/expiry` and `/points` in a registered group: no admin rights are needed, and a listed user gets the answer as a reply); if `EVENTS_FEED_URL` is set, `/events` and its button too; a username not in the Sheet, or an account without a Telegram username, gets the "not registered" message, in a group and in DM; `curl -i -X POST "$URL/telegram"` returns 403.
 
 16. **Bad revision?** Send traffic back to the previous one: `gcloud run services update-traffic "$SERVICE" --region "$REGION" --to-revisions=PREVIOUS_REVISION=100`.
 

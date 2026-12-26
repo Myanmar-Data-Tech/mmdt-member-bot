@@ -22,7 +22,8 @@ class Settings:
     cache_ttl: float = 60.0  # seconds a snapshot is served without refetching
     stale_max: float = 900.0  # seconds a stale snapshot may be served if refresh fails
     max_body_bytes: int = 64 * 1024
-    events_url: str = DEFAULT_EVENTS_URL  # link shown under the points reply
+    events_url: str = DEFAULT_EVENTS_URL  # link shown under the points and events replies
+    events_feed_url: str = ""  # RSS feed read by /events; without it /events is off
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -44,6 +45,9 @@ class Settings:
         events_url = os.environ.get("EVENTS_URL", "").strip() or DEFAULT_EVENTS_URL
         if not events_url.startswith("https://"):
             raise RuntimeError("EVENTS_URL must be an https:// link")
+        events_feed_url = os.environ.get("EVENTS_FEED_URL", "").strip()
+        if events_feed_url and not events_feed_url.startswith("https://"):
+            raise RuntimeError("EVENTS_FEED_URL must be an https:// link")
         return cls(
             bot_token=os.environ["TELEGRAM_BOT_TOKEN"].strip(),
             webhook_secret=secret,
@@ -51,6 +55,7 @@ class Settings:
             sheet_gid=gid,
             allowed_group_ids=parse_group_ids(os.environ["ALLOWED_GROUP_IDS"]),
             events_url=events_url,
+            events_feed_url=events_feed_url,
         )
 
 

@@ -23,6 +23,7 @@ from telegram.ext import Application
 import handlers
 import logging_utils
 from config import Settings
+from events import EventsDirectory, feed_client
 from sheets import MemberDirectory, adc_client
 
 log = logging.getLogger("mmdt_bot.app")
@@ -63,6 +64,9 @@ def create_app(
     application.bot_data["directory"] = directory
     application.bot_data["allowed_groups"] = frozenset(settings.allowed_group_ids)
     application.bot_data["events_url"] = settings.events_url
+    application.bot_data["events_directory"] = (
+        EventsDirectory(feed_client(settings.events_feed_url)) if settings.events_feed_url
+        else None)
     handlers.register(application)
     recent = RecentIds()
     expected = settings.webhook_secret.encode()
