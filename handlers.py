@@ -33,6 +33,7 @@ from telegram.ext import (
     filters,
 )
 
+import faq
 from config import DEFAULT_EVENTS_URL
 from sheets import (Ambiguous, Found, NoDate, NoPoints, NotRegistered, PointsFound,
                     PointsResult, Result, SourceUnavailable)
@@ -330,6 +331,55 @@ async def points_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     await _callback(update, context, True)
 
 
+async def faq_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """DM-only interactive guide to MMDT group topics; never reads the Sheet."""
+    message = update.message
+    if message is None or _chat_kind(context, update.effective_chat) != "private":
+        return
+    if update.effective_user is None:
+        return
+    topic = faq.resolve_topic(" ".join(context.args)) if context.args else None
+    if topic is not None:
+        events_url = context.application.bot_data.get("events_url", DEFAULT_EVENTS_URL)
+        text, markup = faq.render_topic(topic, events_url), faq.topic_keyboard()
+    else:
+        text, markup = faq.FAQ_MENU_TEXT, faq.menu_keyboard()
+    await message.reply_text(
+        text,
+        reply_markup=markup,
+        parse_mode=ParseMode.HTML,
+        link_preview_options=LinkPreviewOptions(is_disabled=True),
+    )
+
+
+async def faq_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Switch between the /faq topic menu and individual topic summaries in DM."""
+    query = update.callback_query
+    message = query.message
+    accessible = message is not None and message.is_accessible
+    await query.answer()
+    if not accessible or _chat_kind(context, message.chat) != "private" or query.from_user is None:
+        return
+    data = query.data or ""
+    if data == faq.FAQ_MENU_CALLBACK:
+        text, markup = faq.FAQ_MENU_TEXT, faq.menu_keyboard()
+    else:
+        topic = faq.TOPICS_BY_KEY.get(data.removeprefix(faq.FAQ_PREFIX))
+        if topic is None:
+            return
+        events_url = context.application.bot_data.get("events_url", DEFAULT_EVENTS_URL)
+        text, markup = faq.render_topic(topic, events_url), faq.topic_keyboard()
+    try:
+        await query.edit_message_text(
+            text,
+            reply_markup=markup,
+            parse_mode=ParseMode.HTML,
+            link_preview_options=LinkPreviewOptions(is_disabled=True),
+        )
+    except BadRequest as exc:  # e.g. "message is not modified" on a repeat tap
+        log.info("edit skipped: %s", type(exc).__name__)
+
+
 async def guard_groups(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Runs first for every update. Leaves and ignores any group that is not registered."""
     chat = update.effective_chat
@@ -355,11 +405,15 @@ def register(application: Application) -> None:
     application.add_handler(CommandHandler("start", welcome, filters=chats))
     application.add_handler(CommandHandler("expiry", expiry_command, filters=chats))
     application.add_handler(CommandHandler("points", points_command, filters=chats))
+    application.add_handler(CommandHandler("faq", faq_command, filters=filters.ChatType.PRIVATE))
     application.add_handler(
         CallbackQueryHandler(expiry_callback, pattern=f"^{EXPIRY_CALLBACK}$")
     )
     application.add_handler(
         CallbackQueryHandler(points_callback, pattern=f"^{POINTS_CALLBACK}$")
+    )
+    application.add_handler(
+        CallbackQueryHandler(faq_callback, pattern=faq.FAQ_CALLBACK_PATTERN)
     )
     application.add_handler(
         MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.PRIVATE, welcome)
