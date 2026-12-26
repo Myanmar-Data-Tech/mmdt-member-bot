@@ -1,5 +1,6 @@
 """Telegram handlers. Two actions: "My expiry" (/expiry) and "My MMDT point" (/points), each as a
 command or a button. Replies contain only the asker's own date or points.
+/faq is a DM-only interactive guide to MMDT group topics and never reads the Sheet.
 
 Safety choices:
 - The username used for the lookup always comes from the Telegram sender

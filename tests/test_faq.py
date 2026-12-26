@@ -176,6 +176,7 @@ def test_resolve_topic_matches_shortcuts(query, expected_key):
 def test_resolve_topic_returns_none_for_blank_or_unknown():
     assert faq.resolve_topic("") is None
     assert faq.resolve_topic("   ") is None
+    assert faq.resolve_topic("a") is None
     assert faq.resolve_topic("nonexistent_topic_xyz") is None
 
 

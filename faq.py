@@ -350,10 +350,11 @@ def resolve_topic(query: str) -> Optional[FaqTopic]:
             return topic
         if needle in topic.aliases or compact in topic.aliases:
             return topic
-    for topic in TOPICS:
-        title_norm = _normalize_query(topic.title)
-        if needle in title_norm or any(needle in alias for alias in topic.aliases):
-            return topic
+    if len(needle) >= 2:
+        for topic in TOPICS:
+            title_norm = _normalize_query(topic.title)
+            if needle in title_norm or any(needle in alias for alias in topic.aliases):
+                return topic
     return None
 
 
