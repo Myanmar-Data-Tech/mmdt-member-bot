@@ -16,10 +16,23 @@ FAQ_PREFIX = "faq:"
 FAQ_MENU_CALLBACK = "faq:menu"
 EVENTS_LINK_TEXT = "📅 MMDT Events တွေ ကြည့်မယ်"
 
+CATEGORY_ESSENTIALS = "Community Essentials"
+CATEGORY_LEARNING = "Technical & Learning"
+CATEGORY_GROWTH = "Clubs & Growth"
+
+ACCESS_OPEN = "Open"
+ACCESS_READ_ONLY = "Read-only"
+
 FAQ_MENU_TEXT = (
     "📚 <b>MMDT Group Topics FAQ</b>\n\n"
-    "MMDT group ထဲက topic တစ်ခုချင်းစီမှာ ဘာတွေ ဆွေးနွေးလို့ရလဲ သိချင်ရင် "
-    "အောက်က ခလုတ်လေးတွေကို နှိပ်ကြည့်နိုင်ပါတယ်ဗျာ။\n\n"
+    "MMDT group ထဲက topic တစ်ခုချင်းစီမှာ ဘာတွေ ဆွေးနွေးလို့ရလဲ၊ "
+    "ဘယ်လို အသုံးပြုရမလဲ သိချင်ရင် အောက်က ခလုတ်လေးတွေကို နှိပ်ကြည့်ပါဗျာ။\n\n"
+    "🏠 <b>Community Essentials</b>\n"
+    "General · Subscriber Access · Announcements · Rules &amp; Regulations\n\n"
+    "💻 <b>Technical &amp; Learning</b>\n"
+    "ML &amp; AI · Python · SQL · Data &amp; Visualization · English · Security Engineering\n\n"
+    "🌱 <b>Clubs &amp; Growth</b>\n"
+    "Reading Together · Wellbeing &amp; Opportunities\n\n"
     "💡 တိုက်ရိုက်ကြည့်ချင်ရင် <code>/faq python</code>, <code>/faq rules</code>, "
     "<code>/faq sql</code> စသဖြင့်လည်း ရိုက်မေးနိုင်ပါတယ်။"
 )
@@ -27,171 +40,266 @@ FAQ_MENU_TEXT = (
 
 @dataclass(frozen=True)
 class FaqTopic:
-    """One MMDT forum topic guide entry."""
+    """One MMDT forum topic guide entry, rendered as a structured card."""
 
     key: str
     button_label: str
     title: str
+    category: str
+    access: str
     aliases: tuple[str, ...]
-    body: str
+    purpose: str
+    highlights: tuple[str, ...]
+    tips: tuple[str, ...]
 
 
 TOPICS: tuple[FaqTopic, ...] = (
+    # --- Community Essentials -------------------------------------------------
     FaqTopic(
         key="general",
         button_label="#️⃣ General",
         title="#️⃣ General",
-        aliases=("gen", "qa", "q&a", "help", "chat", "discussion"),
-        body=(
-            "ဘယ် topic ထဲ မေးရမလဲ မသေချာတဲ့ မေးခွန်းတွေနဲ့ အထွေထွေ ဆွေးနွေးမှုတွေအတွက် ဖြစ်ပါတယ်။\n\n"
-            "• <b>မေးခွန်းမေးတဲ့အခါ အကြံပြုချက်</b> — ပိုမိုမြန်ဆန်စွာ အဖြေရဖို့ "
-            "လက်ရှိတက်နေတဲ့ training track (ရှိရင်)၊ mentor group (ရှိရင်) နဲ့ "
-            "ကြုံနေရတဲ့ အခက်အခဲကို တိတိကျကျ ရေးပေးပါ။\n"
-            "• သက်ဆိုင်ရာ topic သီးသန့်ရှိရင် အဲဒီ topic ထဲမှာ မေးတာက ပိုအဆင်ပြေပါတယ်။"
+        category=CATEGORY_ESSENTIALS,
+        access=ACCESS_OPEN,
+        aliases=("gen", "qa", "q&a", "help", "chat", "discussion", "survey"),
+        purpose=(
+            "Topic အားလုံးနဲ့ ဆက်စပ်တဲ့ အထွေထွေ မေးခွန်းတွေ၊ "
+            "ဘယ် topic မှာ မေးရမလဲ မသေချာတဲ့ ကိစ္စတွေအတွက် ဖြစ်ပါတယ်။"
+        ),
+        highlights=(
+            "MMDT program တွေနဲ့ ပတ်သက်တဲ့ အထွေထွေ Q&amp;A",
+            "Club / training orientation နဲ့ community event ဖိတ်ကြားချက်တွေ",
+            "Admin ခွင့်ပြုချက်ရပြီးသား survey / research form နဲ့ community ဆွေးနွေးမှုတွေ",
+        ),
+        tips=(
+            "မေးခွန်းမေးရင် training track (ရှိရင်)၊ mentor group (ရှိရင်) နဲ့ "
+            "ကြုံနေရတဲ့ အခက်အခဲကို တိတိကျကျ ရေးပေးပါ — ကိုယ်ရေးအချက်အလက် (ဥပမာ email) ကို public မှာ မတင်ပါနဲ့",
+            "Support Bot command (<code>/expiry</code>, <code>/points</code>) တွေကို ဒီမှာ မသုံးပါနဲ့ — "
+            "Subscriber Access topic (သို့) Bot DM မှာ သုံးပါ",
+            "သက်ဆိုင်ရာ topic သီးသန့် ရှိရင် အဲဒီ topic ထဲမှာ မေးတာ ပိုမြန်ပါတယ်",
         ),
     ),
     FaqTopic(
         key="subscriber",
         button_label="🪪 Subscriber Access",
         title="🪪 Subscriber Access",
-        aliases=("sub", "subscription", "access", "expiry", "points", "point", "renew", "renewal", "membership", "bot"),
-        body=(
-            "Membership သက်တမ်းနဲ့ MMDT Points စစ်ဆေးဖို့၊ Account ဆိုင်ရာ မေးခွန်းတွေအတွက် ဖြစ်ပါတယ်။\n\n"
-            "• <b>Bot Commands</b> — <code>/expiry</code> (သက်တမ်းကုန်ဆုံးရက်) နဲ့ "
-            "<code>/points</code> (ရရှိထားတဲ့ MMDT Points)\n"
-            "• <b>Telegram Username လိုအပ်ချက်</b> — Bot က Display Name မဟုတ်ဘဲ "
-            "Telegram username ကိုသာ စစ်ပေးတာပါ။ မတွေ့ရင် (သို့) username ပြောင်းထားရင် "
-            "Name Change Request တင်ပေးပါ၊ တင်ပြီးသား စစ်မရရင် Admin Team ကို ဆက်သွယ်ပါ။\n"
-            "• <b>သက်တမ်းတိုးချိန်</b> — သက်တမ်းကုန်ဖို့ ရက် 30 အောက်ကျန်မှ renew လုပ်ဖို့ လိုပါတယ်။\n"
-            "• <b>Points Goal</b> — သက်တမ်းတိုးဖို့ 20 points လိုပါတယ် "
-            "(Event တက်ရောက်ရင် +1၊ Facilitator အဖြစ် ကူညီရင် +5 — Event အလိုက် ကွာခြားနိုင်ပါတယ်)။"
+        category=CATEGORY_ESSENTIALS,
+        access=ACCESS_OPEN,
+        aliases=("sub", "subscription", "access", "expiry", "points", "point", "renew",
+                 "renewal", "membership", "bot", "member"),
+        purpose=(
+            "Membership သက်တမ်း၊ MMDT Points၊ သက်တမ်းတိုးခြင်းနဲ့ "
+            "subscriber account ဆိုင်ရာ မေးခွန်းတွေအတွက် ဖြစ်ပါတယ်။"
+        ),
+        highlights=(
+            "Support Bot နဲ့ <code>/expiry</code> (သက်တမ်းကုန်ဆုံးရက်) နဲ့ "
+            "<code>/points</code> (MMDT Points) စစ်ဆေးခြင်း",
+            "Renewal လုပ်ငန်းစဉ်နဲ့ account ဆိုင်ရာ မေးမြန်းချက်တွေ",
+            "သက်တမ်းတိုးဖို့ 20 points လိုအပ်ချက် — Event တက်ရောက်ရင် +1၊ "
+            "Facilitator အဖြစ် ကူညီရင် +5 (Event အလိုက် ကွာခြားနိုင်ပါတယ်)",
+        ),
+        tips=(
+            "Bot က Display Name မဟုတ်ဘဲ Telegram username ကိုသာ စစ်ပါတယ် — "
+            "username ပြောင်းထားရင် (သို့) ရှာမတွေ့ရင် Name Change Request တင်ပြီး Admin Team ကို ဆက်သွယ်ပါ",
+            "Group ထဲက <code>/start</code> ခလုတ်တွေက <code>/start</code> ရိုက်သူအတွက်ပဲ အလုပ်လုပ်ပါတယ် — "
+            "ကိုယ်တိုင် <code>/start</code>, <code>/expiry</code>, <code>/points</code> ရိုက်ပါ (သို့) Bot ကို DM ပို့ပါ",
+            "သက်တမ်းကုန်ဖို့ ရက် 30 အောက် ကျန်မှသာ renew လုပ်ဖို့ လိုပါတယ်",
+            "Renewal ကာလ ပြီးဆုံးပြီးမှ expiry date တွေကို အသုတ်လိုက် update လုပ်လေ့ ရှိပါတယ်",
         ),
     ),
     FaqTopic(
         key="announcements",
         button_label="📢 Announcements",
-        title="📢 Announcements (Read-only)",
-        aliases=("announce", "announcement", "news", "updates", "notice", "webinar", "datacamp"),
-        body=(
-            "MMDT Team ဘက်က တရားဝင် ကြေညာချက်တွေ တင်ပေးတဲ့ read-only topic ဖြစ်ပါတယ်။\n\n"
-            "• လစဉ် webinar အချိန်ဇယားတွေနဲ့ ပွဲသတင်းတွေ\n"
-            "• Subscriber benefit နဲ့ scholarship အသိပေးချက်တွေ (ဥပမာ — DataCamp scholar)\n"
-            "• Community club အသစ်တွေ၊ program အသစ်တွေနဲ့ အရေးကြီး updates တွေ\n\n"
-            "မေးစရာရှိရင် သက်ဆိုင်ရာ topic (သို့) General မှာ မေးမြန်းနိုင်ပါတယ်။"
+        title="📢 Announcements",
+        category=CATEGORY_ESSENTIALS,
+        access=ACCESS_READ_ONLY,
+        aliases=("announce", "announcement", "news", "updates", "notice", "webinar", "ama", "rd"),
+        purpose="MMDT Team ရဲ့ တရားဝင် ကြေညာချက်တွေ တင်ပေးတဲ့ noticeboard ဖြစ်ပါတယ်။",
+        highlights=(
+            "လစဉ် webinar တွေ၊ AMA session တွေနဲ့ project presentation ပွဲတွေ",
+            "Training နဲ့ club registration တွေ (ဥပမာ — R&amp;D Club, Reading Club, MindSpace Club)",
+            "Subscription နဲ့ renewal deadline အသိပေးချက်တွေ",
+        ),
+        tips=(
+            "Read-only ဖြစ်လို့ အရေးကြီး ကြေညာချက်တွေ ရှာရလွယ်ပါတယ်",
+            "Pinned post တွေကို ပုံမှန် စစ်ကြည့်ပေးပါ",
+            "မေးစရာရှိရင် Subscriber Access (သို့) General topic မှာ မေးမြန်းပါ",
         ),
     ),
     FaqTopic(
         key="rules",
         button_label="🔥 Rules & Regulations",
-        title="🔥 Rules and Regulations (Read-only)",
-        aliases=("rule", "rules", "regulation", "guideline", "guidelines", "policy", "refund"),
-        body=(
-            "MMDT Community Guidelines တွေကို စုစည်းထားတဲ့ read-only topic ဖြစ်ပါတယ်။\n\n"
-            "• <b>Respect Everyone</b> — အချင်းချင်း လေးစားစွာ ဆက်ဆံပါ\n"
-            "• <b>Stay On Topic</b> — သက်ဆိုင်ရာ topic အလိုက် ဆွေးနွေးပါ\n"
-            "• <b>No Spam / Unauthorized Promotions</b> — ခွင့်ပြုချက်မရှိတဲ့ promotion, "
-            "affiliate link တွေ မတင်ပါနဲ့ (Research/survey form တွေအတွက် Admin ခွင့်ပြုချက် အရင်ယူပါ)\n"
-            "• <b>No Misinformation, Harassment or Illegal Content</b> — "
-            "သတင်းမှား၊ အနှောင့်အယှက်ပေးတာ၊ pirated/NSFW content တွေ မတင်ပါနဲ့\n"
-            "• <b>စည်းကမ်းချိုးဖောက်မှု</b> — Warning → Temp Mute/Ban → Permanent Ban\n"
-            "• <b>Refund Policy</b> — Subscription fee ကို ပြန်မအမ်းပါ (non-refundable)။"
+        title="🔥 Rules and Regulations",
+        category=CATEGORY_ESSENTIALS,
+        access=ACCESS_READ_ONLY,
+        aliases=("rule", "rules", "regulation", "guideline", "guidelines", "policy",
+                 "refund", "handbook", "dos", "donts"),
+        purpose="MMDT Community Guidelines တွေကို စုစည်းထားတဲ့ တရားဝင် စည်းကမ်းချက်များ ဖြစ်ပါတယ်။",
+        highlights=(
+            "<b>Respect Everyone</b> — အချင်းချင်း လေးစားစွာ ဆက်ဆံပါ",
+            "<b>Stay On Topic</b> — သက်ဆိုင်ရာ topic အလိုက် ဆွေးနွေးပါ",
+            "<b>No Spam / Unauthorized Promotions</b> — survey/research form တွေအတွက် Admin ခွင့်ပြုချက် "
+            "အရင်ယူပြီး ရည်ရွယ်ချက်နဲ့ data အသုံးပြုပုံကို ရှင်းပြကာ General မှာ တင်ပါ",
+            "<b>No Misinformation</b> — အတည်ပြုထားတဲ့ သတင်းအချက်အလက်ပဲ မျှဝေပါ",
+            "<b>No Harassment / Bullying</b> — အနှောင့်အယှက်ပေးခြင်း၊ ခွဲခြားဆက်ဆံခြင်း မပြုရ",
+            "<b>No Illegal / Pirated / NSFW Content</b>",
+            "<b>Follow Telegram ToS</b>",
+        ),
+        tips=(
+            "စည်းကမ်းချိုးဖောက်မှု — Warning → Temp Mute/Ban → Permanent Ban",
+            "Subscription fee ကို ပြန်မအမ်းပါ (membership ရပ်စဲခံရရင်လည်း non-refundable)",
+            "Admin ဆုံးဖြတ်ချက်သည် အပြီးသတ်ဖြစ်ပြီး စိုးရိမ်စရာရှိရင် Admin ကို private message ပို့ပါ",
         ),
     ),
+    # --- Technical & Learning --------------------------------------------------
     FaqTopic(
         key="ml_ai",
         button_label="🤖 ML & AI Resources",
-        title="🤖 ML & AI resources",
-        aliases=("ml", "ai", "machine", "deep", "nlp", "llm", "machinelearning"),
-        body=(
-            "Machine Learning, Deep Learning, NLP နဲ့ AI ဆိုင်ရာ "
-            "သင်ခန်းစာတွေနဲ့ ဆွေးနွေးမှုတွေအတွက် ဖြစ်ပါတယ်။\n\n"
-            "• အပတ်စဉ် ML/AI topic တွေနဲ့ လက်တွေ့ case study ဆွေးနွေးမှုတွေ\n"
-            "• Model concept တွေ၊ training data နဲ့ evaluation အကြောင်း အပြန်အလှန် အမြင်မျှဝေမှုတွေ\n"
-            "• AI နည်းပညာဆိုင်ရာ အသုံးဝင်တဲ့ article နဲ့ learning resource တွေ"
+        title="🤖 ML & AI Resources",
+        category=CATEGORY_LEARNING,
+        access=ACCESS_OPEN,
+        aliases=("ml", "ai", "machine", "deep", "nlp", "llm", "machinelearning", "genai"),
+        purpose="Machine Learning, Deep Learning, NLP နဲ့ AI ဆိုင်ရာ လေ့လာမှုနဲ့ ဆွေးနွေးမှု hub ဖြစ်ပါတယ်။",
+        highlights=(
+            "အပတ်စဉ် စနေနေ့ curated article တွေနဲ့ discussion prompt တွေ",
+            "Discriminative vs Generative AI၊ NLP၊ classification နဲ့ embedding concept တွေ",
+            "ML/AI exam နဲ့ project ပြင်ဆင်မှု ဆွေးနွေးချက်တွေ",
+        ),
+        tips=(
+            "Link တစ်ခုတည်း မတင်ဘဲ ကိုယ့်အမြင်နဲ့ reasoning ကိုပါ ထည့်ရေးပါ",
+            "တက်ကြွစွာ ဆွေးနွေးသူတွေကို နောင်လာမယ့် program တွေမှာ ဦးစားပေး ရွေးချယ်လေ့ ရှိပါတယ်",
         ),
     ),
     FaqTopic(
         key="python",
         button_label="🐍 Python",
         title="🐍 Learning Resources - Python",
-        aliases=("py", "python", "coding", "algo", "algorithm", "dsa"),
-        body=(
-            "Python programming လေ့လာသူတွေအတွက် သီးသန့် topic ဖြစ်ပါတယ်။\n\n"
-            "• အပတ်စဉ် Python လေ့လာစရာ video/article နဲ့ Pythonic thinking လမ်းညွှန်တွေ\n"
-            "• Coding exercise တွေ၊ algorithm/data structure မေးခွန်းတွေ\n"
-            "• Code debugging နဲ့ အတွေ့အကြုံချင်း မျှဝေဆွေးနွေးမှုတွေ"
+        category=CATEGORY_LEARNING,
+        access=ACCESS_OPEN,
+        aliases=("py", "python", "coding", "algo", "algorithm", "dsa", "py101", "py102", "github"),
+        purpose="Python အခြေခံကနေ problem-solving နဲ့ course series အထိ လေ့လာတဲ့ topic ဖြစ်ပါတယ်။",
+        highlights=(
+            "အပတ်စဉ် ဗုဒ္ဓဟူးနေ့ Pythonic thinking နဲ့ learning guide တွေ",
+            "PY101 / PY102 လို self-paced course series နဲ့ GitHub setup လမ်းညွှန်",
+            "Tree, heap စတဲ့ coding / DSA / debugging challenge တွေ",
+        ),
+        tips=(
+            "Debugging မေးခွန်းမေးရင် code snippet၊ expected vs actual output နဲ့ "
+            "ကြိုးစားပြီးသား နည်းလမ်းတွေကို ထည့်ရေးပါ",
         ),
     ),
     FaqTopic(
         key="sql",
         button_label="🗄️ SQL",
         title="🗄️ Learning Resources - SQL",
-        aliases=("sql", "db", "database", "rdbms", "query"),
-        body=(
-            "Database နဲ့ SQL လေ့လာသူတွေအတွက် ဖြစ်ပါတယ်။\n\n"
-            "• Relational Database Management System (RDBMS) အခြေခံ သဘောတရားတွေ\n"
-            "• SQL guided project တွေနဲ့ လေ့လာစရာ video link တွေ\n"
-            "• SQL query လေ့ကျင့်ခန်းတွေနဲ့ အဖြေဆွေးနွေးမှုတွေ"
+        category=CATEGORY_LEARNING,
+        access=ACCESS_OPEN,
+        aliases=("sql", "db", "database", "rdbms", "query", "join", "cte"),
+        purpose="Data career အတွက် Relational Database နဲ့ SQL လေ့လာတဲ့ topic ဖြစ်ပါတယ်။",
+        highlights=(
+            "RDBMS အခြေခံနဲ့ free online DB tool တွေသုံးပြီး schema design လေ့ကျင့်ခြင်း",
+            "SQL guided project တွေနဲ့ <code>JOIN</code>, CTE (<code>WITH</code>), string function query လေ့ကျင့်ခန်းတွေ",
+            "Indexing နဲ့ query performance — over-indexing မဖြစ်အောင် ဆွေးနွေးချက်တွေ",
+        ),
+        tips=(
+            "Query မေးရင် table schema နဲ့ sample row တွေကိုပါ တွဲတင်ပေးပါ",
         ),
     ),
     FaqTopic(
         key="dataviz",
         button_label="📊 Data & Visualization",
         title="📊 Data And Data Visualization Resources",
-        aliases=("data", "viz", "dataviz", "visualization", "chart", "charts", "tableau", "dashboard", "costudy"),
-        body=(
-            "Data Analysis နဲ့ Data Visualization လေ့လာစရာတွေ မျှဝေတဲ့ topic ဖြစ်ပါတယ်။\n\n"
-            "• Data ကို နားလည်အောင် ကြည့်နည်းနဲ့ မှန်ကန်တဲ့ chart ရွေးချယ်နည်းတွေ\n"
-            "• Storytelling with data, real-world data article နဲ့ PDF resource တွေ\n"
-            "• Visualization နဲ့ data analysis ဆိုင်ရာ လေ့လာမှု/co-study အကြောင်းအရာတွေ"
+        category=CATEGORY_LEARNING,
+        access=ACCESS_OPEN,
+        aliases=("data", "viz", "dataviz", "visualization", "chart", "charts", "tableau",
+                 "dashboard", "costudy", "storytelling"),
+        purpose="Data analysis၊ chart design နဲ့ visual storytelling လေ့လာတဲ့ topic ဖြစ်ပါတယ်။",
+        highlights=(
+            "မှန်ကန်တဲ့ chart ရွေးချယ်နည်းနဲ့ minimalist visualization principle တွေ",
+            "Real-world data storytelling article တွေ",
+            "30 Days Chart Challenge လို community challenge တွေနဲ့ BI conference takeaway တွေ",
+            "ကာလအလိုက် တနင်္ဂနွေ ည (MMT) Co-Study session တွေ",
+        ),
+        tips=(
+            "လေ့ကျင့်နေတဲ့ chart (သို့) dataset ကို မျှဝေပြီး clarity feedback တောင်းပါ",
         ),
     ),
     FaqTopic(
         key="english",
         button_label="👀 English",
         title="👀 Learning Resources - English",
-        aliases=("eng", "english", "vocab", "vocabulary", "quiz", "grammar", "writing"),
-        body=(
-            "Data နဲ့ Tech ကို အွန်လိုင်းကနေ လေ့လာရာမှာ အထောက်အကူဖြစ်စေဖို့ "
-            "English လေ့ကျင့်တဲ့ topic ဖြစ်ပါတယ်။\n\n"
-            "• ပုံမှန် English quiz တွေနဲ့ အဖြေရှင်းလင်းချက်တွေ\n"
-            "• နေ့စဉ်သုံး vocabulary, phrase နဲ့ expression တွေ\n"
-            "• အင်္ဂလိပ်စာ အရေးအသား/ဖတ်ရှုမှု တိုးတက်စေမယ့် လေ့ကျင့်ခန်းတွေ"
+        category=CATEGORY_LEARNING,
+        access=ACCESS_OPEN,
+        aliases=("eng", "english", "vocab", "vocabulary", "quiz", "grammar", "writing", "idiom"),
+        purpose="Tech documentation နဲ့ online course တွေအတွက် လက်တွေ့သုံး English လေ့ကျင့်တဲ့ topic ဖြစ်ပါတယ်။",
+        highlights=(
+            "ပုံမှန် grammar / usage quiz တွေနဲ့ နောက်ဆက်တွဲ answer key တွေ",
+            "နေ့စဉ်သုံးနဲ့ workplace idiom / vocabulary တွေကို ဥပမာ စာကြောင်းနဲ့ ရှင်းပြချက်",
+            "Writing နဲ့ image-description လေ့ကျင့်ခန်း အတိုလေးတွေ",
+        ),
+        tips=(
+            "အမှားကို မကြောက်ဘဲ quiz နဲ့ prompt တွေမှာ ဝင်ဖြေပါ — တက်ကြွစွာ လေ့ကျင့်တာက အမြန်ဆုံး တိုးတက်စေပါတယ်",
         ),
     ),
     FaqTopic(
         key="security",
         button_label="🛡️ Security Engineering",
         title="🛡️ Security Engineering",
+        category=CATEGORY_LEARNING,
+        access=ACCESS_OPEN,
         aliases=("sec", "security", "cyber", "cybersecurity", "infosec", "privacy", "appsec"),
-        body=(
-            "Security Engineering နဲ့ လက်တွေ့ လုံခြုံရေး အသိပညာတွေ မျှဝေတဲ့ topic ဖြစ်ပါတယ်။\n\n"
-            "• Secure-by-default လို security design principles တွေ\n"
-            "• တကယ့် security incident နဲ့ vulnerability case study သုံးသပ်ချက်တွေ\n"
-            "• AI / browser security နဲ့ engineer တွေ သိထားသင့်တဲ့ security sharing တွေ"
+        purpose="Security Engineering နဲ့ လက်တွေ့ software / AI security အသိပညာ မျှဝေတဲ့ topic ဖြစ်ပါတယ်။",
+        highlights=(
+            "Secure-by-default design principle တွေ",
+            "User decision frequency လျှော့ချခြင်းနဲ့ developer / security tradeoff တွေကို မြင်သာအောင်လုပ်ခြင်း",
+            "Real-world breach နဲ့ risk-acceptance case study သုံးသပ်ချက်တွေ",
+            "AI နဲ့ browser security talk တွေ",
+        ),
+        tips=(
+            "Responsible disclosure ကို လိုက်နာပါ — live exploit၊ credential (သို့) "
+            "ကုမ္ပဏီတွေရဲ့ private vulnerability တွေကို မတင်ပါနဲ့",
         ),
     ),
+    # --- Clubs & Growth -------------------------------------------------------
     FaqTopic(
         key="reading",
         button_label="📚 Reading Together",
         title="📚 Reading Together",
-        aliases=("read", "reading", "book", "books", "bookclub"),
-        body=(
-            "MMDT Book Club (optional ပါဝင်နိုင်) အတွက် စုဝေးဆွေးနွေးတဲ့ topic ဖြစ်ပါတယ်။\n\n"
-            "• Data, technology နဲ့ literature စာအုပ်တွေကို အခန်းလိုက် အတူတူဖတ်ကြပါတယ်\n"
-            "• အပတ်စဉ် စာအုပ်ထဲက အယူအဆတွေ၊ မြင်ကွင်းတွေကို peers/mentors တွေနဲ့ ဆွေးနွေးနိုင်ပါတယ်"
+        category=CATEGORY_GROWTH,
+        access=ACCESS_OPEN,
+        aliases=("read", "reading", "book", "books", "bookclub", "teashop"),
+        purpose=(
+            "Data, technology, mindset နဲ့ literature စာအုပ်တွေ "
+            "အတူတူဖတ်တဲ့ optional MMDT Book Club ဖြစ်ပါတယ်။"
+        ),
+        highlights=(
+            "Member တွေ vote ပေးရွေးထားတဲ့ စာအုပ်တွေကို လအနည်းငယ်ကြာ cycle အလိုက် အခန်းလိုက်ဖတ်ခြင်း",
+            "အပတ်စဉ် ဗုဒ္ဓဟူးနေ့ည (MMT) online discussion နဲ့ chapter summary / reflection တွေ",
+            "Teashop Talk Conversation၊ boardgame night လို joint session တွေ",
+        ),
+        tips=(
+            "ပါဝင်ခြင်းက optional ဖြစ်ပေမယ့် book cycle တစ်ခုအတွက် စာရင်းပေးပြီးရင် "
+            "သတ်မှတ်အခန်းတွေ ဖတ်ပြီး discussion မှာ တက်ကြွစွာ ပါဝင်ပေးပါ",
         ),
     ),
     FaqTopic(
         key="wellbeing",
         button_label="💬 Wellbeing & Opportunities",
         title="💬 Wellbeing and Opportunities",
-        aliases=("wellbeing", "wellness", "mindspace", "mental", "opportunity", "opportunities", "job", "jobs", "intern", "scholarship", "walker"),
-        body=(
-            "စိတ်ပိုင်းဆိုင်ရာ ကျန်းမာရေးနဲ့ အခွင့်အလမ်းကောင်းတွေ မျှဝေတဲ့ topic ဖြစ်ပါတယ်။\n\n"
-            "• MindSpace Club reflection session နဲ့ wellness/walking activity အကြောင်းတွေ\n"
-            "• Scholarship လျှောက်ထားနည်း အဆင့်ဆင့် လမ်းညွှန်တွေ\n"
-            "• Job / Internship အခွင့်အလမ်းတွေနဲ့ career tips တွေ"
+        category=CATEGORY_GROWTH,
+        access=ACCESS_OPEN,
+        aliases=("wellbeing", "wellness", "mindspace", "mental", "opportunity", "opportunities",
+                 "job", "jobs", "intern", "scholarship", "walker", "walking"),
+        purpose="စိတ်ပိုင်းဆိုင်ရာ ကျန်းမာရေးနဲ့ scholarship / career တိုးတက်မှုကို တွဲဖက်အားပေးတဲ့ topic ဖြစ်ပါတယ်။",
+        highlights=(
+            "MindSpace Club စနေနေ့ည (MMT) reflection နဲ့ mindfulness session တွေ",
+            "အဖွဲ့လိုက် 30-day Walking Challenge တွေ",
+            "Scholarship လျှောက်ထားဖို့ အဆင့်ဆင့် ပြင်ဆင်နည်း လမ်းညွှန်တွေ",
+            "အတည်ပြုထားတဲ့ job နဲ့ internship အခွင့်အလမ်းတွေ",
+        ),
+        tips=(
+            "Session အချိန်နဲ့ challenge အသစ်တွေအတွက် pinned message တွေကို စစ်ကြည့်ပါ",
+            "Community rules အတိုင်း အတည်ပြုထားတဲ့ opportunity တွေကိုပဲ မျှဝေပါ",
         ),
     ),
 )
@@ -212,15 +320,22 @@ def menu_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(rows)
 
 
-def topic_keyboard() -> InlineKeyboardMarkup:
-    """Back button returning to the /faq topic menu."""
-    return InlineKeyboardMarkup([[
-        InlineKeyboardButton("⬅️ Topics အားလုံးကြည့်မယ်", callback_data=FAQ_MENU_CALLBACK),
-    ]])
+def topic_keyboard(topic: FaqTopic) -> InlineKeyboardMarkup:
+    """Prev / Next navigation (wrapping around) plus a button back to the topic menu."""
+    idx = TOPICS.index(topic)
+    prev_topic = TOPICS[(idx - 1) % len(TOPICS)]
+    next_topic = TOPICS[(idx + 1) % len(TOPICS)]
+    return InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton("⬅️ ရှေ့", callback_data=f"{FAQ_PREFIX}{prev_topic.key}"),
+            InlineKeyboardButton("နောက် ➡️", callback_data=f"{FAQ_PREFIX}{next_topic.key}"),
+        ],
+        [InlineKeyboardButton("📋 Topics အားလုံးကြည့်မယ်", callback_data=FAQ_MENU_CALLBACK)],
+    ])
 
 
 def _normalize_query(raw: str) -> str:
-    cleaned = re.sub(r"[-_&/]+", " ", raw.strip().lower())
+    cleaned = re.sub(r"[-_&/']+", " ", raw.strip().lower())
     return " ".join(cleaned.split())
 
 
@@ -242,9 +357,19 @@ def resolve_topic(query: str) -> Optional[FaqTopic]:
     return None
 
 
+def _bullets(items: tuple[str, ...]) -> str:
+    return "\n".join(f"• {item}" for item in items)
+
+
 def render_topic(topic: FaqTopic, events_url: str) -> str:
-    """HTML body for one topic; appends the escaped Events link for Subscriber Access."""
-    text = f"<b>{html.escape(topic.title)}</b>\n\n{topic.body}"
+    """Structured HTML card for one topic; appends the escaped Events link for Subscriber Access."""
+    text = (
+        f"<b>{html.escape(topic.title)}</b>\n"
+        f"<i>{html.escape(topic.category)} · {html.escape(topic.access)}</i>\n\n"
+        f"📌 <b>ဘာအတွက်လဲ</b>\n{topic.purpose}\n\n"
+        f"✨ <b>အဓိက ပါဝင်တာတွေ</b>\n{_bullets(topic.highlights)}\n\n"
+        f"🧭 <b>အသုံးပြုနည်း &amp; Tips</b>\n{_bullets(topic.tips)}"
+    )
     if topic.key == "subscriber":
         safe_url = html.escape(events_url, quote=True)
         text += f'\n\n<a href="{safe_url}">{EVENTS_LINK_TEXT}</a>'

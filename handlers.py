@@ -341,7 +341,7 @@ async def faq_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     topic = faq.resolve_topic(" ".join(context.args)) if context.args else None
     if topic is not None:
         events_url = context.application.bot_data.get("events_url", DEFAULT_EVENTS_URL)
-        text, markup = faq.render_topic(topic, events_url), faq.topic_keyboard()
+        text, markup = faq.render_topic(topic, events_url), faq.topic_keyboard(topic)
     else:
         text, markup = faq.FAQ_MENU_TEXT, faq.menu_keyboard()
     await message.reply_text(
@@ -368,7 +368,7 @@ async def faq_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         if topic is None:
             return
         events_url = context.application.bot_data.get("events_url", DEFAULT_EVENTS_URL)
-        text, markup = faq.render_topic(topic, events_url), faq.topic_keyboard()
+        text, markup = faq.render_topic(topic, events_url), faq.topic_keyboard(topic)
     try:
         await query.edit_message_text(
             text,

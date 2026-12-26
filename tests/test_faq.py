@@ -59,7 +59,7 @@ def run(coro):
     return asyncio.run(coro)
 
 
-# --- content and privacy hygiene ---------------------------------------------
+# --- content, structure and privacy hygiene ----------------------------------
 
 def test_twelve_unique_topics_and_two_column_menu():
     assert len(faq.TOPICS) == 12
@@ -78,23 +78,62 @@ def test_twelve_unique_topics_and_two_column_menu():
     for topic in faq.TOPICS:
         assert topic.button_label.strip()
         assert topic.title.strip()
-        assert topic.body.strip()
+        assert topic.category in (faq.CATEGORY_ESSENTIALS, faq.CATEGORY_LEARNING, faq.CATEGORY_GROWTH)
+        assert topic.access in (faq.ACCESS_OPEN, faq.ACCESS_READ_ONLY)
+        assert topic.purpose.strip()
+        assert len(topic.highlights) >= 2
+        assert len(topic.tips) >= 1
 
 
-def test_faq_content_contains_no_private_data_or_links():
-    blob = "\n".join(
-        [faq.FAQ_MENU_TEXT]
-        + [f"{t.button_label}\n{t.title}\n{t.body}" for t in faq.TOPICS]
-    )
+def test_menu_lists_all_three_categories():
+    for label in ("Community Essentials", "Technical &amp; Learning", "Clubs &amp; Growth"):
+        assert label in faq.FAQ_MENU_TEXT
+
+
+def test_rendered_topics_have_structured_sections_and_fit_telegram_limit():
+    for topic in faq.TOPICS:
+        text = faq.render_topic(topic, "https://events.example.test/")
+        assert len(text) < 4096
+        assert f"<i>{html.escape(topic.category)} · {html.escape(topic.access)}</i>" in text
+        for section in ("ဘာအတွက်လဲ", "အဓိက ပါဝင်တာတွေ", "အသုံးပြုနည်း"):
+            assert section in text
+
+
+def test_topic_keyboard_prev_next_wraps_around():
+    pat = re.compile(faq.FAQ_CALLBACK_PATTERN)
+    for idx, topic in enumerate(faq.TOPICS):
+        rows = faq.topic_keyboard(topic).inline_keyboard
+        assert len(rows) == 2
+        assert len(rows[0]) == 2
+        prev_cb, next_cb = rows[0][0].callback_data, rows[0][1].callback_data
+        expected_prev = f"{faq.FAQ_PREFIX}{faq.TOPICS[(idx - 1) % len(faq.TOPICS)].key}"
+        expected_next = f"{faq.FAQ_PREFIX}{faq.TOPICS[(idx + 1) % len(faq.TOPICS)].key}"
+        assert prev_cb == expected_prev
+        assert next_cb == expected_next
+        assert pat.match(prev_cb) and pat.match(next_cb)
+        assert len(rows[1]) == 1 and rows[1][0].callback_data == faq.FAQ_MENU_CALLBACK
+
+
+def test_faq_content_contains_no_private_data_or_outdated_links():
+    parts = [faq.FAQ_MENU_TEXT]
+    for t in faq.TOPICS:
+        parts.extend([t.button_label, t.title, t.category, t.access, t.purpose,
+                      *t.highlights, *t.tips, *t.aliases])
+    blob = "\n".join(parts)
     forbidden = (
         "@",
         "gmail.com",
         "istarvz.com",
+        "zoom.us",
         "meet.google.com",
         "t.me/c/",
         "docs.google.com",
+        "forms.gle",
+        "canva.com",
+        "canva.link",
         "script.google.com",
         "padlet.com",
+        "datacamp",
     )
     for item in forbidden:
         assert item not in blob.lower()
@@ -105,8 +144,10 @@ def test_faq_content_contains_no_private_data_or_links():
 @pytest.mark.parametrize("query,expected_key", [
     ("python", "python"),
     ("PY", "python"),
+    ("py101", "python"),
     ("rules", "rules"),
     ("guidelines", "rules"),
+    ("handbook", "rules"),
     ("ml", "ml_ai"),
     ("ai", "ml_ai"),
     ("ml & ai", "ml_ai"),
@@ -117,11 +158,14 @@ def test_faq_content_contains_no_private_data_or_links():
     ("security", "security"),
     ("reading", "reading"),
     ("book", "reading"),
+    ("teashop", "reading"),
     ("wellbeing", "wellbeing"),
     ("mindspace", "wellbeing"),
+    ("walking", "wellbeing"),
     ("subscriber", "subscriber"),
     ("points", "subscriber"),
     ("announcements", "announcements"),
+    ("rd", "announcements"),
     ("general", "general"),
 ])
 def test_resolve_topic_matches_shortcuts(query, expected_key):
@@ -159,7 +203,7 @@ def test_faq_command_with_topic_arg_opens_topic_directly():
     assert ctx.application.bot_data["directory"].method_calls == []
     args, kwargs = update.message.reply_text.call_args
     assert "Learning Resources - Python" in args[0]
-    assert kwargs["reply_markup"] == faq.topic_keyboard()
+    assert kwargs["reply_markup"] == faq.topic_keyboard(faq.TOPICS_BY_KEY["python"])
 
 
 def test_faq_command_with_unknown_arg_falls_back_to_menu_without_echo():
@@ -214,7 +258,7 @@ def test_faq_callback_switches_every_topic_and_back_to_menu():
         q.answer.assert_awaited_once_with()
         args, kwargs = q.edit_message_text.call_args
         assert html.escape(topic.title) in args[0]
-        assert kwargs["reply_markup"] == faq.topic_keyboard()
+        assert kwargs["reply_markup"] == faq.topic_keyboard(topic)
         assert kwargs["parse_mode"] == ParseMode.HTML
         assert kwargs["link_preview_options"].is_disabled is True
 
