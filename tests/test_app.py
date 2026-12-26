@@ -121,6 +121,14 @@ def test_only_post_telegram_exists(parts):
     assert client.post("/other", headers=HEADERS).status_code == 404
 
 
+def test_healthz_returns_200_ok_without_auth_and_rejects_post(parts):
+    client, fake = parts
+    r = client.get("/healthz")
+    assert r.status_code == 200 and r.text == "ok"
+    assert client.post("/healthz", headers=HEADERS).status_code == 405
+    assert fake.processed == []
+
+
 def test_app_never_registers_the_webhook():
     src = pathlib.Path(app_module.__file__).read_text().lower()
     assert "setwebhook" not in src and "set_webhook" not in src

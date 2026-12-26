@@ -99,6 +99,9 @@ def create_app(
             log.error("process_update failed: %s", type(exc).__name__)
         return PlainTextResponse("ok")
 
+    async def healthz(_request: Request) -> Response:
+        return PlainTextResponse("ok")
+
     @contextlib.asynccontextmanager
     async def lifespan(_app):
         await application.initialize()
@@ -107,4 +110,10 @@ def create_app(
         finally:
             await application.shutdown()
 
-    return Starlette(routes=[Route("/telegram", telegram, methods=["POST"])], lifespan=lifespan)
+    return Starlette(
+        routes=[
+            Route("/telegram", telegram, methods=["POST"]),
+            Route("/healthz", healthz, methods=["GET"]),
+        ],
+        lifespan=lifespan,
+    )
