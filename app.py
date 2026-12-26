@@ -1,5 +1,9 @@
 """Webhook ASGI app for Cloud Run.
 
+Exposes `POST /telegram` (authenticated by the secret header) and `GET /healthz`
+(unauthenticated liveness/startup probe returning plain text "ok" with no external
+calls or internal data).
+
 The update is processed *before* the 200 is returned: with request-based billing the CPU
 is throttled once the response is sent. This module never registers the webhook;
 that is a separate, manual script.
@@ -99,6 +103,9 @@ def create_app(
             log.error("process_update failed: %s", type(exc).__name__)
         return PlainTextResponse("ok")
 
+    async def healthz(_request: Request) -> Response:
+        return PlainTextResponse("ok")
+
     @contextlib.asynccontextmanager
     async def lifespan(_app):
         await application.initialize()
@@ -107,4 +114,10 @@ def create_app(
         finally:
             await application.shutdown()
 
-    return Starlette(routes=[Route("/telegram", telegram, methods=["POST"])], lifespan=lifespan)
+    return Starlette(
+        routes=[
+            Route("/telegram", telegram, methods=["POST"]),
+            Route("/healthz", healthz, methods=["GET"]),
+        ],
+        lifespan=lifespan,
+    )
