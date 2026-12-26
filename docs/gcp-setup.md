@@ -164,6 +164,14 @@ export ALLOWED_GROUP_IDS=-1001234567890   # comma-separated chat ids of the regi
 
 16. **Bad revision?** Send traffic back to the previous one: `gcloud run services update-traffic "$SERVICE" --region "$REGION" --to-revisions=PREVIOUS_REVISION=100`.
 
+## Health check (`GET /healthz`)
+
+The service exposes an unauthenticated `GET /healthz` endpoint that returns HTTP `200` with plain text `ok` (`POST /healthz` returns `405`). It does not read the Sheet, call Telegram, or return any internal or member data.
+
+- **Post-deploy check**: `curl -i "$URL/healthz"` verifies the Starlette app is running and reachable without needing the webhook secret.
+- **Cloud Run HTTP probes**: You can point Cloud Run's HTTP startup or liveness probe at path `/healthz` (port `8080`) so Cloud Run verifies the app itself responds before routing Telegram updates.
+- **Scale-to-zero note**: Because the service runs with `--min-instances 0`, periodic external uptime pings to `/healthz` will wake the container from idle; rely on Cloud Run's built-in probes and manual post-deploy checks if you want to stay idle between Telegram updates.
+
 ## Switching to a new sheet
 
 No code change is needed; the sheet is configuration only.

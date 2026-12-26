@@ -17,7 +17,8 @@ The bot only ever replies with the asker's own `expired_date` or `mem_points`, n
 Telegram  --webhook-->  Starlette app (app.py) on Cloud Run  --read-only-->  Google Sheets API
 ```
 
-- Telegram sends updates to a webhook; the request is authenticated by a secret header (`TELEGRAM_WEBHOOK_SECRET`).
+- Telegram sends updates to `POST /telegram`; the request is authenticated by a secret header (`TELEGRAM_WEBHOOK_SECRET`).
+- `GET /healthz` is an unauthenticated health check returning `200 ok` (plain text) for Cloud Run HTTP probes and post-deploy checks. It makes no Sheet or Telegram calls and exposes no data.
 - The app reads the members sheet with Application Default Credentials and the `spreadsheets.readonly` scope (no key files). Results are cached for 60 s, and stale data is served for up to 15 min if the sheet is unreachable.
 - **Who may ask** is decided only by the sheet: the sender's Telegram username (case-insensitive, without `@`) must appear in the `tele_name` column. The bot does not check group membership and needs no admin rights in groups.
 - **Registered groups**: the bot answers in groups listed in `ALLOWED_GROUP_IDS` and leaves any group that is not listed.
