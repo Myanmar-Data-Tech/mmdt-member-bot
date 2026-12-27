@@ -60,7 +60,7 @@ TOPICS: tuple[FaqTopic, ...] = (
         title="#️⃣ General",
         category=CATEGORY_ESSENTIALS,
         access=ACCESS_OPEN,
-        aliases=("gen", "qa", "q&a", "chat", "discussion", "survey"),
+        aliases=("gen", "qa", "chat", "discussion", "survey"),
         purpose=(
             "Topic အားလုံးနဲ့ ဆက်စပ်တဲ့ အထွေထွေ မေးခွန်းတွေ၊ "
             "ဘယ် topic မှာ မေးရမလဲ မသေချာတဲ့ ကိစ္စတွေအတွက် ဖြစ်ပါတယ်။"
@@ -334,7 +334,7 @@ def topic_keyboard(topic: FaqTopic) -> InlineKeyboardMarkup:
 
 
 def _normalize_query(raw: str) -> str:
-    cleaned = re.sub(r"[-_&/']+", " ", raw.strip().lower())
+    cleaned = re.sub(r"[^a-z0-9]+", " ", raw.strip().lower())
     return " ".join(cleaned.split())
 
 
@@ -350,12 +350,13 @@ def resolve_topic(query: str) -> Optional[FaqTopic]:
             return topic
         if needle in topic.aliases or compact in topic.aliases:
             return topic
-    if len(needle) < 2:
+    if len(needle) < 3:
         return None
     matches = []
     for topic in TOPICS:
-        words = _normalize_query(topic.title).split()
-        candidates = (topic.key, topic.key.replace("_", ""), *topic.aliases, *words)
+        title_norm = _normalize_query(topic.title)
+        words = title_norm.split()
+        candidates = (topic.key, topic.key.replace("_", ""), title_norm, *topic.aliases, *words)
         if any(c.startswith(needle) or c.startswith(compact) for c in candidates):
             matches.append(topic)
     return matches[0] if len(matches) == 1 else None

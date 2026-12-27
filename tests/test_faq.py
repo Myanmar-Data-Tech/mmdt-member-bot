@@ -232,6 +232,11 @@ def test_faq_content_contains_no_private_data_or_outdated_links():
     ("announcements", "announcements"),
     ("rd", "announcements"),
     ("general", "general"),
+    ("security engineering", "security"),
+    ("rules and regulations", "rules"),
+    ("subscriber_access", "subscriber"),
+    ("q&a", "general"),
+    ("r&d", "announcements"),
 ])
 def test_resolve_topic_matches_shortcuts(query, expected_key):
     topic = faq.resolve_topic(query)
@@ -242,6 +247,7 @@ def test_resolve_topic_returns_none_for_blank_or_unknown():
     assert faq.resolve_topic("") is None
     assert faq.resolve_topic("   ") is None
     assert faq.resolve_topic("a") is None
+    assert faq.resolve_topic("pr") is None
     assert faq.resolve_topic("help") is None
     assert faq.resolve_topic("in") is None
     assert faq.resolve_topic("re") is None
