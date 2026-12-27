@@ -160,17 +160,17 @@ export ALLOWED_GROUP_IDS=-1001234567890   # comma-separated chat ids of the regi
     TELEGRAM_WEBHOOK_SECRET="$(gcloud secrets versions access latest --secret=telegram-webhook-secret)" \
       python scripts/set_webhook.py set "$URL/telegram"
     ```
-    The script prints no secrets: `url set: True`, pending updates, last error. Pending updates drain within seconds (Telegram holds them up to 24 h; none are dropped). Then smoke test with your own account: `/start`, tap **My expiry** and **My MMDT point** (and `/expiry` and `/points` in a registered group: no admin rights are needed, and a listed user gets the answer as a reply); a username not in the Sheet, or an account without a Telegram username, gets the "not registered" message, in a group and in DM; `curl -i "$URL/healthz"` returns `200 ok`, and `curl -i -X POST "$URL/telegram"` returns 403.
+    The script prints no secrets: `url set: True`, pending updates, last error. Pending updates drain within seconds (Telegram holds them up to 24 h; none are dropped). Then smoke test with your own account: `/start`, tap **My expiry** and **My MMDT point** (and `/expiry` and `/points` in a registered group: no admin rights are needed, and a listed user gets the answer as a reply); a username not in the Sheet, or an account without a Telegram username, gets the "not registered" message, in a group and in DM; `curl -i "$URL/healthz"` returns status 200 and body `ok`, and `curl -i -X POST "$URL/telegram"` returns 403.
 
 16. **Bad revision?** Send traffic back to the previous one: `gcloud run services update-traffic "$SERVICE" --region "$REGION" --to-revisions=PREVIOUS_REVISION=100`.
 
 ## Health check (`GET /healthz`)
 
-The service exposes an unauthenticated `GET /healthz` endpoint that returns HTTP `200` with plain text `ok` (`POST /healthz` returns `405`). It does not read the Sheet, call Telegram, or return any internal or member data.
+The service exposes an unauthenticated `GET /healthz` endpoint that returns HTTP `200` with plain text `ok` (`POST /healthz` returns `405`). This is a shallow check that confirms the Starlette app responds; it does not read the Sheet, call Telegram, verify Sheet access, or return any internal or member data.
 
-- **Post-deploy check**: `curl -i "$URL/healthz"` verifies the Starlette app is running and reachable without needing the webhook secret.
-- **Cloud Run HTTP probes**: You can point Cloud Run's HTTP startup or liveness probe at path `/healthz` (port `8080`) so Cloud Run verifies the app itself responds before routing Telegram updates.
-- **Scale-to-zero note**: Because the service runs with `--min-instances 0`, periodic external uptime pings to `/healthz` will wake the container from idle; rely on Cloud Run's built-in probes and manual post-deploy checks if you want to stay idle between Telegram updates.
+- **Post-deploy check**: `curl -i "$URL/healthz"` returns status 200 and body `ok` without needing the webhook secret.
+- **Cloud Run HTTP probes (optional)**: Neither this repo nor `deploy.yaml` configures a Cloud Run probe by default. If you choose to configure one, you can point Cloud Run's HTTP startup or liveness probe at `/healthz` (port `8080`) as a shallow app check (not a readiness check for Sheet access).
+- **Billing and scale-to-zero note**: Because the service runs with `--min-instances 0`, periodic external uptime pings to `/healthz` will wake the container from idle; with request-based billing, an enabled liveness probe also adds periodic requests and cost while an instance is up.
 
 ## Switching to a new sheet
 

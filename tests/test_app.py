@@ -115,9 +115,10 @@ def test_handler_failure_still_returns_200(parts):
     assert post(client, update_json(11)).status_code == 200
 
 
-def test_only_post_telegram_exists(parts):
+def test_only_expected_routes_exist(parts):
     client, _ = parts
     assert client.get("/telegram").status_code == 405
+    assert client.post("/healthz", headers=HEADERS).status_code == 405
     assert client.post("/other", headers=HEADERS).status_code == 404
 
 
