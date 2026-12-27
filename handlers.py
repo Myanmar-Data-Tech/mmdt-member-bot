@@ -332,6 +332,17 @@ async def points_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     await _callback(update, context, True)
 
 
+def _render_faq_topic(context: ContextTypes.DEFAULT_TYPE, topic: faq.FaqTopic) -> str:
+    events_url = context.application.bot_data.get("events_url", DEFAULT_EVENTS_URL)
+    return faq.render_topic(
+        topic,
+        points_goal=POINTS_GOAL,
+        attendance_points=ATTENDANCE_POINTS,
+        facilitator_points=FACILITATOR_POINTS,
+        events_link_html=events_link(events_url),
+    )
+
+
 async def faq_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """DM-only interactive guide to MMDT group topics; never reads the Sheet."""
     message = update.message
@@ -341,8 +352,7 @@ async def faq_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         return
     topic = faq.resolve_topic(" ".join(context.args)) if context.args else None
     if topic is not None:
-        events_url = context.application.bot_data.get("events_url", DEFAULT_EVENTS_URL)
-        text, markup = faq.render_topic(topic, events_url), faq.topic_keyboard(topic)
+        text, markup = _render_faq_topic(context, topic), faq.topic_keyboard(topic)
     else:
         text, markup = faq.FAQ_MENU_TEXT, faq.menu_keyboard()
     await message.reply_text(
@@ -368,8 +378,7 @@ async def faq_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         topic = faq.TOPICS_BY_KEY.get(data.removeprefix(faq.FAQ_PREFIX))
         if topic is None:
             return
-        events_url = context.application.bot_data.get("events_url", DEFAULT_EVENTS_URL)
-        text, markup = faq.render_topic(topic, events_url), faq.topic_keyboard(topic)
+        text, markup = _render_faq_topic(context, topic), faq.topic_keyboard(topic)
     try:
         await query.edit_message_text(
             text,

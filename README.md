@@ -11,7 +11,7 @@ Two actions, in a direct message or in a registered private group:
 
 Direct-message-only guide:
 
-- **Topic FAQ** (`/faq`, or `/faq <topic>` such as `/faq python`): an interactive guide to the 12 MMDT group topics and community guidelines. Works without reading the Google Sheet, so anyone can use it in a direct message; ignored in groups.
+- **Topic FAQ** (`/faq`, or `/faq <topic>` such as `/faq python`): an interactive guide to the MMDT group topics and community guidelines. Works without reading the Google Sheet, so anyone can use it in a direct message; ignored in groups. The topic descriptions live in `faq.py` and are maintained by the admin team / maintainers via pull requests when group topics or rules change.
 
 The bot only ever replies with the asker's own `expired_date` or `mem_points`, never a name, email or status. A username that is not in the sheet gets a "not registered" message.
 

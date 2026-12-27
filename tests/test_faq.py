@@ -1,6 +1,7 @@
 """DM-only interactive /faq guide tests. Static public-safe content, zero Sheet calls."""
 import asyncio
 import html
+from html.parser import HTMLParser
 import pathlib
 import re
 from unittest.mock import AsyncMock, Mock
@@ -90,13 +91,77 @@ def test_menu_lists_all_three_categories():
         assert label in faq.FAQ_MENU_TEXT
 
 
+def _render(topic: faq.FaqTopic, events_url: str = "https://events.example.test/",
+            points_goal: int | None = None, attendance_points: int | None = None,
+            facilitator_points: int | None = None) -> str:
+    return faq.render_topic(
+        topic,
+        points_goal=handlers.POINTS_GOAL if points_goal is None else points_goal,
+        attendance_points=handlers.ATTENDANCE_POINTS if attendance_points is None else attendance_points,
+        facilitator_points=handlers.FACILITATOR_POINTS if facilitator_points is None else facilitator_points,
+        events_link_html=handlers.events_link(events_url),
+    )
+
+
+class _TelegramHTMLValidator(HTMLParser):
+    ALLOWED_TAGS = frozenset({"b", "i", "code", "a"})
+
+    def __init__(self):
+        super().__init__(convert_charrefs=False)
+        self.stack: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        assert tag in self.ALLOWED_TAGS, f"disallowed tag <{tag}>"
+        if tag == "a":
+            attr_map = dict(attrs)
+            assert attr_map.get("href"), "<a> tag must include href"
+        self.stack.append(tag)
+
+    def handle_endtag(self, tag):
+        assert self.stack and self.stack[-1] == tag, f"mismatched </{tag}>"
+        self.stack.pop()
+
+    def handle_data(self, data):
+        assert "<" not in data and ">" not in data, f"stray angle bracket in {data!r}"
+
+
+def _assert_valid_telegram_html(markup: str) -> None:
+    assert re.search(r"&(?!(?:amp|lt|gt|quot);)", markup) is None, f"bare & in {markup!r}"
+    parser = _TelegramHTMLValidator()
+    parser.feed(markup)
+    parser.close()
+    assert parser.stack == [], f"unclosed tags {parser.stack}"
+
+
 def test_rendered_topics_have_structured_sections_and_fit_telegram_limit():
     for topic in faq.TOPICS:
-        text = faq.render_topic(topic, "https://events.example.test/")
+        text = _render(topic)
         assert len(text) < 4096
         assert f"<i>{html.escape(topic.category)} · {html.escape(topic.access)}</i>" in text
         for section in ("ဘာအတွက်လဲ", "အဓိက ပါဝင်တာတွေ", "အသုံးပြုနည်း"):
             assert section in text
+
+
+def test_all_faq_html_is_valid_telegram_html():
+    _assert_valid_telegram_html(faq.FAQ_MENU_TEXT)
+    for topic in faq.TOPICS:
+        _assert_valid_telegram_html(_render(topic))
+
+
+def test_subscriber_topic_uses_passed_points_constants():
+    topic = faq.TOPICS_BY_KEY["subscriber"]
+    text = _render(topic, points_goal=30, attendance_points=2, facilitator_points=7)
+    assert "30 points" in text
+    assert "+2" in text
+    assert "+7" in text
+
+
+def test_aliases_are_unique_across_topics():
+    seen: dict[str, str] = {}
+    for topic in faq.TOPICS:
+        for alias in topic.aliases:
+            assert alias not in seen, f"duplicate alias {alias!r} in {seen[alias]} and {topic.key}"
+            seen[alias] = topic.key
 
 
 def test_topic_keyboard_prev_next_wraps_around():
@@ -177,7 +242,21 @@ def test_resolve_topic_returns_none_for_blank_or_unknown():
     assert faq.resolve_topic("") is None
     assert faq.resolve_topic("   ") is None
     assert faq.resolve_topic("a") is None
+    assert faq.resolve_topic("help") is None
+    assert faq.resolve_topic("in") is None
+    assert faq.resolve_topic("re") is None
     assert faq.resolve_topic("nonexistent_topic_xyz") is None
+
+
+@pytest.mark.parametrize("query,expected_key", [
+    ("pyth", "python"),
+    ("ann", "announcements"),
+    ("secur", "security"),
+    ("wellb", "wellbeing"),
+])
+def test_resolve_topic_supports_unambiguous_prefixes(query, expected_key):
+    topic = faq.resolve_topic(query)
+    assert topic is not None and topic.key == expected_key
 
 
 # --- /faq command ------------------------------------------------------------
@@ -277,7 +356,7 @@ def test_subscriber_topic_escapes_configured_events_url():
     text = update.callback_query.edit_message_text.call_args.args[0]
     assert (
         '<a href="https://events.example.test/?a=1&amp;b=&quot;2&quot;">'
-        f"{faq.EVENTS_LINK_TEXT}</a>"
+        f"{handlers.EVENTS_LINK_TEXT}</a>"
     ) in text
 
 

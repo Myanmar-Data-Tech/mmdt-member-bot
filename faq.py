@@ -14,7 +14,6 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 FAQ_PREFIX = "faq:"
 FAQ_MENU_CALLBACK = "faq:menu"
-EVENTS_LINK_TEXT = "📅 MMDT Events တွေ ကြည့်မယ်"
 
 CATEGORY_ESSENTIALS = "Community Essentials"
 CATEGORY_LEARNING = "Technical & Learning"
@@ -61,7 +60,7 @@ TOPICS: tuple[FaqTopic, ...] = (
         title="#️⃣ General",
         category=CATEGORY_ESSENTIALS,
         access=ACCESS_OPEN,
-        aliases=("gen", "qa", "q&a", "help", "chat", "discussion", "survey"),
+        aliases=("gen", "qa", "q&a", "chat", "discussion", "survey"),
         purpose=(
             "Topic အားလုံးနဲ့ ဆက်စပ်တဲ့ အထွေထွေ မေးခွန်းတွေ၊ "
             "ဘယ် topic မှာ မေးရမလဲ မသေချာတဲ့ ကိစ္စတွေအတွက် ဖြစ်ပါတယ်။"
@@ -95,8 +94,8 @@ TOPICS: tuple[FaqTopic, ...] = (
             "Support Bot နဲ့ <code>/expiry</code> (သက်တမ်းကုန်ဆုံးရက်) နဲ့ "
             "<code>/points</code> (MMDT Points) စစ်ဆေးခြင်း",
             "Renewal လုပ်ငန်းစဉ်နဲ့ account ဆိုင်ရာ မေးမြန်းချက်တွေ",
-            "သက်တမ်းတိုးဖို့ 20 points လိုအပ်ချက် — Event တက်ရောက်ရင် +1၊ "
-            "Facilitator အဖြစ် ကူညီရင် +5 (Event အလိုက် ကွာခြားနိုင်ပါတယ်)",
+            "သက်တမ်းတိုးဖို့ {points_goal} points လိုအပ်ချက် — Event တက်ရောက်ရင် +{attendance_points}၊ "
+            "Facilitator အဖြစ် ကူညီရင် +{facilitator_points} (Event အလိုက် ကွာခြားနိုင်ပါတယ်)",
         ),
         tips=(
             "Bot က Display Name မဟုတ်ဘဲ Telegram username ကိုသာ စစ်ပါတယ် — "
@@ -340,38 +339,58 @@ def _normalize_query(raw: str) -> str:
 
 
 def resolve_topic(query: str) -> Optional[FaqTopic]:
-    """Match a `/faq <topic>` argument to a known topic, or None."""
+    """Match a `/faq <topic>` argument by exact match or unambiguous prefix, else None."""
     needle = _normalize_query(query)
     if not needle:
         return None
     compact = needle.replace(" ", "")
     for topic in TOPICS:
-        if needle == topic.key or compact == topic.key.replace("_", ""):
+        title_norm = _normalize_query(topic.title)
+        if needle in (topic.key, title_norm) or compact == topic.key.replace("_", ""):
             return topic
         if needle in topic.aliases or compact in topic.aliases:
             return topic
-    if len(needle) >= 2:
-        for topic in TOPICS:
-            title_norm = _normalize_query(topic.title)
-            if needle in title_norm or any(needle in alias for alias in topic.aliases):
-                return topic
-    return None
+    if len(needle) < 2:
+        return None
+    matches = []
+    for topic in TOPICS:
+        words = _normalize_query(topic.title).split()
+        candidates = (topic.key, topic.key.replace("_", ""), *topic.aliases, *words)
+        if any(c.startswith(needle) or c.startswith(compact) for c in candidates):
+            matches.append(topic)
+    return matches[0] if len(matches) == 1 else None
 
 
 def _bullets(items: tuple[str, ...]) -> str:
     return "\n".join(f"• {item}" for item in items)
 
 
-def render_topic(topic: FaqTopic, events_url: str) -> str:
-    """Structured HTML card for one topic; appends the escaped Events link for Subscriber Access."""
+def render_topic(
+    topic: FaqTopic,
+    *,
+    points_goal: int,
+    attendance_points: int,
+    facilitator_points: int,
+    events_link_html: str,
+) -> str:
+    """Structured HTML card for one topic; formats live points rules and Events link for Subscriber Access."""
+    highlights = topic.highlights
+    if topic.key == "subscriber":
+        highlights = tuple(
+            item.format(
+                points_goal=points_goal,
+                attendance_points=attendance_points,
+                facilitator_points=facilitator_points,
+            )
+            for item in highlights
+        )
     text = (
         f"<b>{html.escape(topic.title)}</b>\n"
         f"<i>{html.escape(topic.category)} · {html.escape(topic.access)}</i>\n\n"
         f"📌 <b>ဘာအတွက်လဲ</b>\n{topic.purpose}\n\n"
-        f"✨ <b>အဓိက ပါဝင်တာတွေ</b>\n{_bullets(topic.highlights)}\n\n"
+        f"✨ <b>အဓိက ပါဝင်တာတွေ</b>\n{_bullets(highlights)}\n\n"
         f"🧭 <b>အသုံးပြုနည်း &amp; Tips</b>\n{_bullets(topic.tips)}"
     )
     if topic.key == "subscriber":
-        safe_url = html.escape(events_url, quote=True)
-        text += f'\n\n<a href="{safe_url}">{EVENTS_LINK_TEXT}</a>'
+        text += f"\n\n{events_link_html}"
     return text
