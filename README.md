@@ -11,7 +11,7 @@ Two actions, in a direct message or in a registered private group:
 
 `/help` shows a short guide to the commands and when to contact the admin team. It works in the same chats, never reads the sheet, and anyone there can use it, even if they are not in the sheet. In a direct message, an unknown command such as `/point` gets the same guide; in groups the bot ignores it, because it may be meant for another bot.
 
-For member data, the bot only ever replies with the asker's own `expired_date` or `mem_points`, never a name, email or status. A username that is not in the sheet gets a "not registered" message.
+For member data, the bot only ever replies with the asker's own `expired_date` or `mem_points`, never a name, email or status. An account without a Telegram username is directed to the setup guide, and a username not in the sheet gets a "not registered" message (with a button to the username-change request form when `USERNAME_CHANGE_URL` is configured).
 
 ## How it works
 
@@ -61,6 +61,7 @@ Environment variable names (see [.env.example](.env.example)):
 | `SHEET_GID` | `gid` of the members tab |
 | `ALLOWED_GROUP_IDS` | Comma-separated chat ids of registered groups, for example `-1001234567890,-1009876543210`. Required; a bad or empty value stops startup |
 | `EVENTS_URL` | Optional `https://` link shown under the My MMDT point reply. Defaults to the MMDT Events site when unset |
+| `USERNAME_CHANGE_URL` | Optional `https://` link to the Google Form shown as a button when a Telegram username is not found in the sheet. Omitted when unset |
 
 `PORT` is set by Cloud Run. `scripts/set_webhook.py` registers, inspects or removes the webhook by hand; the app never does.
 
