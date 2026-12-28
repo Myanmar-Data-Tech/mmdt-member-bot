@@ -84,7 +84,7 @@ FACILITATOR_POINTS = 5
 REWARD_NOTE = "💡 ရရှိနိုင်တဲ့ ပွိုင့်တွေက Event အလိုက် ကွာခြားနိုင်ပါတယ်။"
 EVENTS_LINK_TEXT = "📅 MMDT Events တွေ ကြည့်မယ်"
 USERNAME_CHANGE_BUTTON_TEXT = "📝 Username ပြောင်းရန် Request တင်မယ်"
-USERNAME_GUIDE_URL = "https://www.canva.com/design/DAHGDg78K-U/nMbeqP-7DGBaNYWhQFDeEw/view?utm_content=DAHGDg78K-U&utm_campaign=designshare&utm_medium=link&utm_source=viewer   "
+USERNAME_GUIDE_URL = "https://www.canva.com/design/DAHGDg78K-U/nMbeqP-7DGBaNYWhQFDeEw/view?utm_content=DAHGDg78K-U&utm_campaign=designshare&utm_medium=link&utm_source=viewer"
 USERNAME_GUIDE_BUTTON_TEXT = "📘 Telegram Username သတ်မှတ်နည်း"
 # Private pop-up for a member who taps a button on another member's group /start reply.
 BUTTON_NOT_YOURS = "ဒီခလုတ်က တခြားသူရဲ့ /start အတွက်ပါဗျာ။ ကိုယ်တိုင်စစ်ချင်ရင် /start (သို့) /expiry, /points ကိုရိုက်ပေးပါဗျာ။"
