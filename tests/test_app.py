@@ -149,7 +149,7 @@ def _required_env(monkeypatch):
                  "SHEET_ID": "s", "SHEET_GID": "1", "ALLOWED_GROUP_IDS": "-1001"}.items():
         monkeypatch.setenv(k, v)
     monkeypatch.delenv("EVENTS_URL", raising=False)
-
+    monkeypatch.delenv("USERNAME_CHANGE_URL", raising=False)
 
 def test_events_url_defaults_and_can_be_overridden(monkeypatch):
     _required_env(monkeypatch)
@@ -159,9 +159,44 @@ def test_events_url_defaults_and_can_be_overridden(monkeypatch):
     monkeypatch.setenv("EVENTS_URL", " https://events.example.test/ ")
     assert Settings.from_env().events_url == "https://events.example.test/"
 
+def test_username_change_url_must_be_valid_https(monkeypatch):
+    _required_env(monkeypatch)
+
+    for invalid_url in (
+        "http://example.com/form",
+        "https://",
+        "not-a-url",
+    ):
+        monkeypatch.setenv("USERNAME_CHANGE_URL", invalid_url)
+
+        with pytest.raises(RuntimeError, match="USERNAME_CHANGE_URL"):
+            Settings.from_env()
+
 
 def test_events_url_must_be_https(monkeypatch):
     _required_env(monkeypatch)
     monkeypatch.setenv("EVENTS_URL", "http://events.example.test/")
     with pytest.raises(RuntimeError, match="EVENTS_URL"):
         Settings.from_env()
+
+def test_username_change_url_defaults_and_can_be_overridden(monkeypatch):
+    _required_env(monkeypatch)
+    assert Settings.from_env().username_change_url == ""
+    monkeypatch.setenv("USERNAME_CHANGE_URL", "")
+    assert Settings.from_env().username_change_url == ""
+    monkeypatch.setenv(
+        "USERNAME_CHANGE_URL",
+        " https://docs.google.com/forms/d/e/test/viewform ",
+    )
+    assert (
+        Settings.from_env().username_change_url
+        == "https://docs.google.com/forms/d/e/test/viewform"
+    )
+
+
+def test_create_app_stores_username_change_url_in_bot_data():
+    url = "https://docs.google.com/forms/d/e/test/viewform"
+    fake = FakeApplication()
+    settings = Settings("1:fake", SECRET, "S", 1, username_change_url=url)
+    app_module.create_app(settings, application=fake, directory=object())
+    assert fake.bot_data["username_change_url"] == url

@@ -1,5 +1,6 @@
 """Runtime settings, read from environment variables only. Never logged."""
 from __future__ import annotations
+from urllib.parse import urlparse
 
 import os
 import re
@@ -23,6 +24,7 @@ class Settings:
     stale_max: float = 900.0  # seconds a stale snapshot may be served if refresh fails
     max_body_bytes: int = 64 * 1024
     events_url: str = DEFAULT_EVENTS_URL  # link shown under the points reply
+    username_change_url: str = ""
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -44,6 +46,11 @@ class Settings:
         events_url = os.environ.get("EVENTS_URL", "").strip() or DEFAULT_EVENTS_URL
         if not events_url.startswith("https://"):
             raise RuntimeError("EVENTS_URL must be an https:// link")
+        username_change_url = os.environ.get("USERNAME_CHANGE_URL", "").strip()
+        if username_change_url:
+            parsed_url = urlparse(username_change_url)
+            if parsed_url.scheme != "https" or not parsed_url.hostname:
+                raise RuntimeError("USERNAME_CHANGE_URL must be a valid https:// URL")
         return cls(
             bot_token=os.environ["TELEGRAM_BOT_TOKEN"].strip(),
             webhook_secret=secret,
@@ -51,6 +58,7 @@ class Settings:
             sheet_gid=gid,
             allowed_group_ids=parse_group_ids(os.environ["ALLOWED_GROUP_IDS"]),
             events_url=events_url,
+            username_change_url=username_change_url,
         )
 
 

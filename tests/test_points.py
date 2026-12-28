@@ -9,7 +9,7 @@ from telegram import Chat, InaccessibleMessage, Update
 
 import handlers
 from handlers import (CANNOT_CONFIRM, CANNOT_CONFIRM_POINTS, EXPIRY_CALLBACK, NO_POINTS,
-                      NOT_REGISTERED, POINTS_CALLBACK, TRY_LATER,
+                      NOT_REGISTERED, POINTS_CALLBACK, TRY_LATER, NO_USERNAME,
                       points_reply_for)
 from sheets import (Ambiguous, Found, MemberDirectory, NoPoints, NotRegistered, PointsFound,
                     SheetsClient, SourceUnavailable)
@@ -130,19 +130,19 @@ def test_expiry_button_and_command_still_work_in_group_and_dm():
 
 @pytest.mark.parametrize("fn_kind", ["command", "button"])
 @pytest.mark.parametrize("chat_id,kind", [(USER, "private"), (G1, "supergroup")])
-def test_points_without_username_is_not_registered_and_never_looked_up(fn_kind, chat_id, kind):
+def test_points_without_username_gets_no_username_and_never_looked_up(fn_kind, chat_id, kind):
     d = Mock()
     d.lookup_points = AsyncMock()
     if fn_kind == "command":
         update = command_update(chat_id, kind, None)
         run(handlers.points_command(update, make_ctx(d)))
-        assert asked(update) == NOT_REGISTERED
+        assert asked(update) == NO_USERNAME
     else:
         update = button_update(chat_id, kind, None)
         run(handlers.points_callback(update, make_ctx(d)))
         q = update.callback_query
         sent = q.edit_message_text if kind == "private" else q.message.reply_text
-        assert sent.call_args[0][0] == NOT_REGISTERED
+        assert sent.call_args[0][0] == NO_USERNAME
     d.lookup_points.assert_not_called()
 
 
