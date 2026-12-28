@@ -6,7 +6,7 @@ What this deploys: one Cloud Run service (webhook), one runtime service account 
 
 Sharing the file to the service account as Viewer exposes **every tab and column** (names, emails, status) to anything that runs as that account. The bot's code mitigates this but cannot remove it:
 
-- it requests only the header row and the `tele_name`, `expired_date` and `mem_points` columns, found by header name, for the one tab (resolved from the gid);
+- it requests only the header row and the `tele_name`, `expired_date`, `mem_points` and optional `tele_id` columns, found by header name, for the one tab (resolved from the gid);
 - it keeps only username → (date, points) in memory and never returns or logs other columns, usernames, dates or points.
 
 The expected header row is `id | full_name | email | cohort_id | tele_name | country | first_joined_date | latest_renew_date | expired_date | status | mem_points` (order is free; names must match, each exactly once).

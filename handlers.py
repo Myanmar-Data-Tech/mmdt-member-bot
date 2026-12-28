@@ -3,15 +3,16 @@ command or a button. Replies contain only the asker's own date or points.
 /help is a fixed guide to the commands and never reads the Sheet.
 
 Safety choices:
-- The username used for the lookup always comes from the Telegram sender
+- The username and ID used for the lookup always come from the Telegram sender
   (`query.from_user`), never from callback data. The callback data is a constant.
-- Who may ask is decided by the Sheet (the sender's username in `tele_name`), not by
+- Who may ask is decided by the Sheet (the sender's `tele_id` or `tele_name`), not by
   Telegram group membership, so the bot needs no admin rights. Groups not in
   ALLOWED_GROUP_IDS are ignored and left (a plain id lookup, no Telegram call).
 - Nothing about users (names, dates, ids) is logged.
 """
 from __future__ import annotations
 
+import asyncio
 import html
 import logging
 from collections import OrderedDict
@@ -34,6 +35,7 @@ from telegram.ext import (
     filters,
 )
 
+import mail_client
 from config import DEFAULT_EVENTS_URL
 from sheets import (Ambiguous, Found, NoDate, NoPoints, NotRegistered, PointsFound,
                     PointsResult, Result, SourceUnavailable)
@@ -47,6 +49,7 @@ REQUESTERS_KEPT = 5000  # newest group /start replies whose requester is remembe
 
 EXPIRY_CALLBACK = "expiry"
 POINTS_CALLBACK = "points"
+SAVE_ID_CALLBACK = "save_id"
 
 # Reply texts. CANNOT_CONFIRM_POINTS (ambiguous rows) and NO_POINTS currently share wording.
 CANNOT_CONFIRM_POINTS = "Member Point ရှာမတွေ့ပါဘူးဗျာ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
@@ -76,6 +79,9 @@ EVENTS_LINK_TEXT = "📅 MMDT Events တွေ ကြည့်မယ်"
 # Private pop-up for a member who taps a button on another member's group /start reply.
 BUTTON_NOT_YOURS = "ဒီခလုတ်က တခြားသူရဲ့ /start အတွက်ပါဗျာ။ ကိုယ်တိုင်စစ်ချင်ရင် /start (သို့) /expiry, /points ကိုရိုက်ပေးပါဗျာ။"
 TRY_LATER = "ကျွန်တော်နည်းနည်းအယ်ရာတက်နေလို့ ခနစောင့်ပြီးပြန်မေးပေးပါဗျာ။"
+SAVE_ID_BUTTON = "Save my Telegram ID"
+SAVE_ID_SENT = "Your request was emailed to the Admin Team. They will save your Telegram ID."
+SAVE_ID_REFUSED = "Your Telegram ID is already saved, or your username is not in the member list."
 # Plain text: Telegram turns the commands into tappable links by itself.
 HELP = (
     "🤖 MMDT Member Bot အသုံးပြုနည်း\n\n"
@@ -238,6 +244,11 @@ def _chat_kind(context: ContextTypes.DEFAULT_TYPE, chat) -> str:
     return "other"
 
 
+async def _can_save_id(context: ContextTypes.DEFAULT_TYPE, user) -> bool:
+    directory = context.application.bot_data["directory"]
+    return mail_client.configured() and await directory.can_save_id(user.username, user.id)
+
+
 async def _lookup_reply(
     context: ContextTypes.DEFAULT_TYPE, chat, user, points: bool
 ) -> tuple[str, dict] | None:
@@ -249,12 +260,14 @@ async def _lookup_reply(
     if kind == "other" or user is None:
         return None
     options: dict = {"reply_markup": keyboard() if kind == "private" else None}
-    if not user.username:
-        return NOT_REGISTERED, options
     directory = context.application.bot_data["directory"]
     try:
+        if await _can_save_id(context, user):
+            rows = options["reply_markup"].inline_keyboard if kind == "private" else ()
+            save = InlineKeyboardButton(SAVE_ID_BUTTON, callback_data=SAVE_ID_CALLBACK)
+            options["reply_markup"] = InlineKeyboardMarkup([*rows, [save]])
         if points:
-            result = await directory.lookup_points(user.username)
+            result = await directory.lookup_points(user.username, user.id)
             events_url = context.application.bot_data.get("events_url", DEFAULT_EVENTS_URL)
             text = points_reply_for(result, events_url)
             if isinstance(result, PointsFound):
@@ -263,7 +276,7 @@ async def _lookup_reply(
                     link_preview_options=LinkPreviewOptions(is_disabled=True),
                 )
             return text, options
-        result = await directory.lookup(user.username)
+        result = await directory.lookup(user.username, user.id)
         return reply_for(result, buttons=kind == "private"), options
     except SourceUnavailable:
         return TRY_LATER, options
@@ -400,6 +413,38 @@ async def points_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     await _callback(update, context, True)
 
 
+async def save_id_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Email the tapper's own username and ID to the admin team. Never writes the Sheet."""
+    query = update.callback_query
+    message, user = query.message, query.from_user
+    await query.answer()
+    if (message is None or not message.is_accessible
+            or _chat_kind(context, message.chat) == "other"):
+        return
+    requested = context.application.bot_data.setdefault("save_id_requests", set())
+    text = SAVE_ID_SENT
+    try:
+        if not await _can_save_id(context, user):
+            text = SAVE_ID_REFUSED
+        elif user.id not in requested:  # one email per member until the bot restarts
+            requested.add(user.id)
+            try:
+                await asyncio.to_thread(
+                    mail_client.send,
+                    "MMDT bot: save Telegram ID",
+                    f"Username: @{user.username}\nTelegram ID: {user.id}\n\n"
+                    "Only the username was checked, and usernames can be reused. Confirm with the "
+                    "member before saving this ID in the tele_id column.",
+                )
+            except Exception:
+                requested.discard(user.id)
+                raise
+    except Exception as exc:
+        log.error("save id request failed: %s", type(exc).__name__)
+        text = TRY_LATER
+    await message.reply_text(text)
+
+
 async def guard_groups(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Runs first for every update. Leaves and ignores any group that is not registered."""
     chat = update.effective_chat
@@ -431,6 +476,9 @@ def register(application: Application) -> None:
     )
     application.add_handler(
         CallbackQueryHandler(points_callback, pattern=f"^{POINTS_CALLBACK}$")
+    )
+    application.add_handler(
+        CallbackQueryHandler(save_id_callback, pattern=f"^{SAVE_ID_CALLBACK}$")
     )
     application.add_handler(
         MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.PRIVATE, welcome)

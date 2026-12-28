@@ -68,10 +68,8 @@ def test_not_registered_reply_text():
 
 def test_user_without_telegram_username_gets_not_registered():
     update, query = make_update(username=None)
-    directory = Mock()
-    run(update, directory)
+    run(update, fake_directory())
     assert sent_text(query) == NOT_REGISTERED
-    directory.lookup.assert_not_called()
 
 
 def test_sheet_problem_says_try_later_not_not_registered():
@@ -117,7 +115,7 @@ def test_only_the_exact_constant_callback_is_routed():
     app = Application.builder().token("1:fake").updater(None).build()
     handlers.register(app)
     cb = [h for h in app.handlers[0] if isinstance(h, CallbackQueryHandler)]
-    assert len(cb) == 2
+    assert len(cb) == 3
     by_callback = {h.callback.__name__: h.pattern for h in cb}
     for name, constant in (("expiry_callback", EXPIRY_CALLBACK),
                            ("points_callback", handlers.POINTS_CALLBACK)):

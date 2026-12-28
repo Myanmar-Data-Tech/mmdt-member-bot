@@ -21,11 +21,12 @@ Telegram  --webhook-->  Starlette app (app.py) on Cloud Run  --read-only-->  Goo
 
 - Telegram sends updates to a webhook; the request is authenticated by a secret header (`TELEGRAM_WEBHOOK_SECRET`).
 - The app reads the members sheet with Application Default Credentials and the `spreadsheets.readonly` scope (no key files). Results are cached for 60 s, and stale data is served for up to 15 min if the sheet is unreachable.
-- **Who may ask** is decided only by the sheet: the sender's Telegram username (case-insensitive, without `@`) must appear in the `tele_name` column. The bot does not check group membership and needs no admin rights in groups.
+- **Who may ask** is decided only by the sheet: the sender's Telegram username (case-insensitive, without `@`) must appear in the `tele_name` column. If the row has a `tele_id`, only that Telegram ID matches and the username is ignored, so a renamed member still matches. The bot does not check group membership and needs no admin rights in groups.
 - **Registered groups**: the bot answers in groups listed in `ALLOWED_GROUP_IDS` and leaves any group that is not listed.
 - **Group buttons**: the buttons on the group `/start` reply only work for the member who sent `/start`. Anyone else who taps them gets a private pop-up telling them to run `/start`, `/expiry` or `/points` themselves; nothing is looked up or posted in the group. Direct messages are not affected.
 - **Logging**: logs are written to `stdout` as single-line JSON with Cloud Run's `severity` field (`INFO`, `WARNING`, `ERROR`) and never contain usernames, chat ids, dates, points or tokens.
-- Accepted risk: a person who takes over a former member's `@username`, or who is still listed in the sheet after leaving the group, can still read that row's expiry date and points (those two values only). The admin team keeps the sheet correct.
+- **Save my Telegram ID**: when email is configured, `/expiry` and `/points` replies show this button to members listed without a `tele_id`. It emails their username and ID to `REPORT_EMAIL`; an admin confirms with the member and fills in `tele_id`. The bot never writes the sheet.
+- Accepted risk, for rows without a `tele_id`: a person who takes over a former member's `@username`, or who is still listed in the sheet after leaving the group, can still read that row's expiry date and points (those two values only). The admin team keeps the sheet correct.
 
 ### Sheet layout
 
@@ -33,7 +34,7 @@ The first row of the tab must contain these headers (order is free; columns are 
 
 `id | full_name | email | cohort_id | tele_name | country | first_joined_date | latest_renew_date | expired_date | status | mem_points`
 
-The bot reads only the header row plus `tele_name`, `expired_date` and `mem_points`. `expired_date` is text such as `10-Mar-2025` (real date cells also work). `mem_points` is a number such as `19.0` or `1.5`; empty, non-numeric or negative values count as "no points". If a username appears on several rows with different values, the bot asks the member to contact the admin team. A missing or duplicated required header makes the bot answer "try again later".
+An optional `tele_id` column holds each member's numeric Telegram ID. The bot reads only the header row plus `tele_name`, `expired_date`, `mem_points` and `tele_id`. `expired_date` is text such as `10-Mar-2025` (real date cells also work). `mem_points` is a number such as `19.0` or `1.5`; empty, non-numeric or negative values count as "no points". If a username appears on several rows with different values, the bot asks the member to contact the admin team. A missing or duplicated required header makes the bot answer "try again later".
 
 ## Quick start (local)
 
@@ -61,6 +62,7 @@ Environment variable names (see [.env.example](.env.example)):
 | `SHEET_GID` | `gid` of the members tab |
 | `ALLOWED_GROUP_IDS` | Comma-separated chat ids of registered groups, for example `-1001234567890,-1009876543210`. Required; a bad or empty value stops startup |
 | `EVENTS_URL` | Optional `https://` link shown under the My MMDT point reply. Defaults to the MMDT Events site when unset |
+| `SMTP_USER`, `SMTP_PASSWORD`, `REPORT_EMAIL` | Optional. Gmail address, its App Password (secret), and the admin address for Save my Telegram ID. The button is hidden unless all three are set |
 
 `PORT` is set by Cloud Run. `scripts/set_webhook.py` registers, inspects or removes the webhook by hand; the app never does.
 

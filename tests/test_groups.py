@@ -96,13 +96,10 @@ def test_unlisted_user_in_dm_gets_not_registered():
 
 
 @pytest.mark.parametrize("chat_id,chat_type", [(G1, "supergroup"), (USER, "private")])
-def test_user_without_username_gets_not_registered_without_lookup(chat_id, chat_type):
-    d = Mock()
-    d.lookup = AsyncMock()
+def test_user_without_username_gets_not_registered(chat_id, chat_type):
     update = message_update(chat_id, chat_type, username=None)
-    run(handlers.expiry_command(update, make_ctx(dir_=d)))
+    run(handlers.expiry_command(update, make_ctx()))
     assert replied(update) == NOT_REGISTERED
-    d.lookup.assert_not_called()
 
 
 @pytest.mark.parametrize("chat_id,chat_type", [(G1, "supergroup"), (USER, "private")])
