@@ -1,5 +1,6 @@
 """Telegram handlers. Two actions: "My expiry" (/expiry) and "My MMDT point" (/points), each as a
-command or a button. Replies contain only the asker's own date or points.
+command or a button. Replies contain only the asker's own date and/or points.
+/status shows both in one reply, in a direct message only.
 /help is a fixed guide to the commands and never reads the Sheet.
 
 Safety choices:
@@ -65,7 +66,7 @@ RENEW_WITH_BUTTON_OR_POINTS = (  # direct messages: buttons under the reply
     "⭐ My MMDT point ခလုတ်ကို နှိပ်ပြီးဖြစ်စေ သက်တမ်းတိုးဖို့ လိုအပ်တဲ့ ပွိုင့်ကို ကြည့်နိုင်ပါတယ်ဗျာ။"
 )
 RENEW_WITH_ADMIN = "သက်တမ်းတိုးချင်ရင် Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
-ENDING_SOON_DAYS = 30  # from this many days left, the expiry reply also points to /points
+ENDING_SOON_DAYS = 30  # from this many days left, /expiry points to /points and /status warns
 MYANMAR_TIME = timezone(timedelta(hours=6, minutes=30))  # no daylight saving
 # Points rules: balance needed for renewal, and what each kind of event is worth.
 POINTS_GOAL = 20
@@ -75,12 +76,16 @@ REWARD_NOTE = "💡 ရရှိနိုင်တဲ့ ပွိုင့်�
 EVENTS_LINK_TEXT = "📅 MMDT Events တွေ ကြည့်မယ်"
 # Private pop-up for a member who taps a button on another member's group /start reply.
 BUTTON_NOT_YOURS = "ဒီခလုတ်က တခြားသူရဲ့ /start အတွက်ပါဗျာ။ ကိုယ်တိုင်စစ်ချင်ရင် /start (သို့) /expiry, /points ကိုရိုက်ပေးပါဗျာ။"
+# /status in a group: date and points together are only shown in a direct message.
+STATUS_IN_DM = "Membership အခြေအနေ အပြည့်အစုံကို Direct Message မှာပဲ ပြပေးပါတယ်ဗျာ။ Bot ကို DM ဖွင့်ပြီး /status ရိုက်ပေးပါဗျာ။"
+OPEN_DM_TEXT = "💬 DM ဖွင့်မယ်"
 TRY_LATER = "ကျွန်တော်နည်းနည်းအယ်ရာတက်နေလို့ ခနစောင့်ပြီးပြန်မေးပေးပါဗျာ။"
 # Plain text: Telegram turns the commands into tappable links by itself.
 HELP = (
     "🤖 MMDT Member Bot အသုံးပြုနည်း\n\n"
     "/expiry – Membership ကုန်ဆုံးမယ့်ရက် ကြည့်မယ်\n"
     "/points – ရရှိထားတဲ့ MMDT Points ကြည့်မယ်\n"
+    "/status – သက်တမ်းကုန်ရက်နဲ့ Points ကို တစ်ခါတည်း ကြည့်မယ် (DM မှာသာ)\n"
     "/start – Bot ကို စတင်အသုံးပြုမယ်\n"
     "/help – အသုံးပြုနည်း ပြန်ကြည့်မယ်\n\n"
     "ℹ️ ကိုယ့် Telegram username နဲ့ ရှာပေးတာဖြစ်လို့ ကိုယ့်အချက်အလက်ကိုပဲ ကြည့်လို့ရပါတယ်ဗျာ။\n\n"
@@ -223,6 +228,47 @@ def points_reply_for(result: PointsResult, events_url: str = DEFAULT_EVENTS_URL)
     return CANNOT_CONFIRM_POINTS  # Ambiguous: do not guess
 
 
+def _status_expiry_line(result: Result, today: date) -> str:
+    """Expiry line of /status: the date and how many days are left or have passed."""
+    if not isinstance(result, Found):
+        return "📅 သက်တမ်းကုန်ရက်: ရှာမတွေ့ပါ"
+    days = (result.expires - today).days
+    if days < 0:
+        icon, note = "❌", f"သက်တမ်းကုန်ပြီး {-days} ရက် ရှိပါပြီ"
+    elif days == 0:
+        icon, note = "⚠️", "ဒီနေ့ နောက်ဆုံးရက်ပါ"
+    else:
+        icon, note = "⚠️" if days <= ENDING_SOON_DAYS else "📅", f"{days} ရက် ကျန်"
+    return f"{icon} သက်တမ်းကုန်ရက်: {result.expires:%d-%b-%Y} ({note})"
+
+
+def status_reply_for(
+    expiry: Result, points: PointsResult, today: Optional[date] = None
+) -> str:
+    """/status reply; HTML unless NOT_REGISTERED. An unconfirmed value is said so, never guessed."""
+    if isinstance(expiry, NotRegistered) or isinstance(points, NotRegistered):
+        return NOT_REGISTERED
+    lines = [
+        "📋 <b>သင့်ရဲ့ Membership အခြေအနေ</b>",
+        "",
+        _status_expiry_line(expiry, today or myanmar_today()),
+    ]
+    if isinstance(points, PointsFound):
+        balance = Decimal(str(points.points))
+        remaining = POINTS_GOAL - balance
+        goal = f"/{POINTS_GOAL}" if remaining >= 0 else ""
+        lines.append(f"⭐ Points: {_amount(balance)}{goal}")
+        if remaining > 0:
+            lines.append(f"🎯 သက်တမ်းတိုးဖို့ <b>{_amount(remaining)} ပွိုင့်</b> လိုပါသေးတယ်။")
+        else:
+            lines.append("✅ သက်တမ်းတိုးဖို့ လိုအပ်တဲ့ ပွိုင့် ပြည့်ပါပြီ။")
+    else:
+        lines.append("⭐ Points: ရှာမတွေ့ပါ")
+    if not (isinstance(expiry, Found) and isinstance(points, PointsFound)):
+        lines += ["", "ရှာမတွေ့တဲ့ အချက်အလက်အတွက် Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"]
+    return "\n".join(lines)
+
+
 def _is_registered_group(context: ContextTypes.DEFAULT_TYPE, chat_id) -> bool:
     return chat_id in context.application.bot_data["allowed_groups"]
 
@@ -310,6 +356,35 @@ async def expiry_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
 
 async def points_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await _command(update, context, True)
+
+
+async def status_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Expiry and points in one reply, in a direct message only; groups get a pointer to the DM."""
+    message, user = update.message, update.effective_user
+    kind = _chat_kind(context, update.effective_chat)
+    if message is None or user is None or kind == "other":
+        return
+    if kind == "group":  # no Sheet lookup and no member data in the group
+        button = InlineKeyboardButton(OPEN_DM_TEXT, url=f"https://t.me/{context.bot.username}")
+        await message.reply_text(STATUS_IN_DM, reply_markup=InlineKeyboardMarkup([[button]]))
+        return
+    text = NOT_REGISTERED
+    if user.username:
+        directory = context.application.bot_data["directory"]
+        try:
+            text = status_reply_for(
+                await directory.lookup(user.username),
+                await directory.lookup_points(user.username),
+            )
+        except SourceUnavailable:
+            text = TRY_LATER
+        except Exception as exc:  # never fall through to "not registered" on a fault
+            log.error("lookup failed: %s", type(exc).__name__)
+            text = TRY_LATER
+    log.info("status_lookup answered")
+    # Only the real status reply is HTML; the fixed texts are sent as plain text.
+    parse_mode = None if text in (NOT_REGISTERED, TRY_LATER) else ParseMode.HTML
+    await message.reply_text(text, reply_markup=keyboard(), parse_mode=parse_mode)
 
 
 def _member_id(message) -> Optional[int]:
@@ -417,6 +492,7 @@ def register(application: Application) -> None:
     application.add_handler(CommandHandler("start", welcome, filters=chats))
     application.add_handler(CommandHandler("expiry", expiry_command, filters=chats))
     application.add_handler(CommandHandler("points", points_command, filters=chats))
+    application.add_handler(CommandHandler("status", status_command, filters=chats))
     application.add_handler(
         CallbackQueryHandler(expiry_callback, pattern=f"^{EXPIRY_CALLBACK}$")
     )
