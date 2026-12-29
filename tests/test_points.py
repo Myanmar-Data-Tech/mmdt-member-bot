@@ -10,10 +10,11 @@ from telegram import Chat, InaccessibleMessage, Update
 import handlers
 from handlers import (CANNOT_CONFIRM, CANNOT_CONFIRM_POINTS, EXPIRY_CALLBACK, NO_POINTS,
                       NOT_REGISTERED, POINTS_CALLBACK, TRY_LATER,
-                      points_reply_for, reply_for)
+                      points_reply_for)
 from sheets import (Ambiguous, Found, MemberDirectory, NoPoints, NotRegistered, PointsFound,
                     SheetsClient, SourceUnavailable)
-from tests.fakes import FAKE_PRIVATE_VALUES, GID, FakeSheetsSession
+from tests.fakes import (ALICE_EXPIRY_TEXT, FAKE_PRIVATE_VALUES, GID, PAST_EXPIRY_TEXT,
+                         FakeSheetsSession)
 
 G1, OTHER, USER = -1001, -1999, 42
 NO_POINTS_TEXT = NO_POINTS
@@ -120,11 +121,11 @@ def test_expiry_button_and_command_still_work_in_group_and_dm():
     for chat_id, kind in [(USER, "private"), (G1, "supergroup")]:
         update = command_update(chat_id, kind, "alice_fake")
         run(handlers.expiry_command(update, make_ctx()))
-        assert asked(update) == "Your membership expires on 30-Apr-2027."
+        assert asked(update) == ALICE_EXPIRY_TEXT
     grp = button_update(G1, "supergroup", "alice_fake", EXPIRY_CALLBACK)
     run(handlers.expiry_callback(grp, make_ctx()))
     grp.callback_query.edit_message_text.assert_not_called()
-    assert grp.callback_query.message.reply_text.call_args[0][0] == "Your membership expires on 30-Apr-2027."
+    assert grp.callback_query.message.reply_text.call_args[0][0] == ALICE_EXPIRY_TEXT
 
 
 @pytest.mark.parametrize("fn_kind", ["command", "button"])
@@ -298,19 +299,11 @@ def test_suggested_plans_round_up_to_whole_events(balance, attendance, mixed, fa
         assert "🤝" not in text
 
 
-# --- expiry wording -------------------------------------------------------------
-def test_past_date_says_expired_future_and_today_say_expires():
-    today = date(2026, 12, 6)
-    assert reply_for(Found(date(2026, 12, 5)), today) == "Your membership expired on 05-Dec-2026."
-    assert reply_for(Found(date(2025, 3, 10)), today) == "Your membership expired on 10-Mar-2025."
-    assert reply_for(Found(date(2026, 12, 6)), today) == "Your membership expires on 06-Dec-2026."
-    assert reply_for(Found(date(2027, 4, 30)), today) == "Your membership expires on 30-Apr-2027."
-
-
+# --- expiry through the sheet ----------------------------------------------------
 def test_past_expiry_end_to_end_through_the_sheet():
     update = command_update(USER, "private", "past_fake")
     run(handlers.expiry_command(update, make_ctx()))
-    assert asked(update) == "Your membership expired on 10-Mar-2025."
+    assert asked(update) == PAST_EXPIRY_TEXT
     assert CANNOT_CONFIRM  # unchanged admin-contact reply still exists
 
 

@@ -106,3 +106,15 @@ class FakeSheetsSession:
         while values and not values[-1]:
             values.pop()
         return {"values": values}
+
+# /expiry replies for the fake rows on the fixed test day (28-Dec-2026, see conftest.py).
+ALICE_EXPIRY_TEXT = (
+    "📅 သင့်ရဲ့ MMDT Membership\n\n"
+    "✅ 30-Apr-2027 အထိ သက်တမ်းရှိပါတယ်။\n"
+    "⏳ 123 ရက် ကျန်ပါသေးတယ်ဗျာ။"
+)
+PAST_EXPIRY_TEXT = (
+    "📅 သင့်ရဲ့ MMDT Membership\n\n"
+    "❌ 10-Mar-2025 မှာ သက်တမ်းကုန်သွားပါပြီ။\n\n"
+    "သက်တမ်းတိုးချင်ရင် Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
+)

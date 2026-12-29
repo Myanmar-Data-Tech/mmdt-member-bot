@@ -1,5 +1,6 @@
 """Telegram handlers. Two actions: "My expiry" (/expiry) and "My MMDT point" (/points), each as a
 command or a button. Replies contain only the asker's own date or points.
+/help is a fixed guide to the commands and never reads the Sheet.
 
 Safety choices:
 - The username used for the lookup always comes from the Telegram sender
@@ -14,7 +15,7 @@ from __future__ import annotations
 import html
 import logging
 from collections import OrderedDict
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from math import ceil
 from typing import Optional
@@ -53,6 +54,19 @@ NO_POINTS = "Member Point ရှာမတွေ့ပါဘူးဗျာ။ Ad
 WELCOME = "MMDT Member Bot လေးကနေကြိုဆိုပါတယ်။ နေကောင်းကျန်းမာရဲ့လားဗျာ။"
 NOT_REGISTERED = "သင့်ရဲ့ telegram account နဲ့ membership ရှာလို့မတွေ့ပါဘူးဗျာ။Telegram Name Change ထားတာဆိုရင်တော့ပြောင်းတဲ့ Request တင်ရပါတယ်ဗျာ။ တင်ပြီးသားစစ်မရတာဆိုရင်တော့  Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
 CANNOT_CONFIRM = "သင့် membership အတွက် expiry date ကိုမတွေ့လို့ပါဗျာ ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
+EXPIRY_TITLE = "📅 သင့်ရဲ့ MMDT Membership"
+# Where to see points. /points comes early: further along, phones can wrap it after the slash.
+RENEW_WITH_POINTS = (  # groups: no buttons under the reply
+    "💡 ပွိုင့်ကိုကြည့်ဖို့ /points ကို chat မှ ခေါ်ပြီး "
+    "သက်တမ်းတိုးဖို့ လိုအပ်တဲ့ ပွိုင့်ကို ကြည့်နိုင်ပါတယ်ဗျာ။"
+)
+RENEW_WITH_BUTTON_OR_POINTS = (  # direct messages: buttons under the reply
+    "💡 ပွိုင့်ကိုကြည့်ဖို့ /points ကို chat မှ ခေါ်ပြီးဖြစ်စေ ဒါမှမဟုတ် "
+    "⭐ My MMDT point ခလုတ်ကို နှိပ်ပြီးဖြစ်စေ သက်တမ်းတိုးဖို့ လိုအပ်တဲ့ ပွိုင့်ကို ကြည့်နိုင်ပါတယ်ဗျာ။"
+)
+RENEW_WITH_ADMIN = "သက်တမ်းတိုးချင်ရင် Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
+ENDING_SOON_DAYS = 30  # from this many days left, the expiry reply also points to /points
+MYANMAR_TIME = timezone(timedelta(hours=6, minutes=30))  # no daylight saving
 # Points rules: balance needed for renewal, and what each kind of event is worth.
 POINTS_GOAL = 20
 ATTENDANCE_POINTS = 1
@@ -62,6 +76,16 @@ EVENTS_LINK_TEXT = "📅 MMDT Events တွေ ကြည့်မယ်"
 # Private pop-up for a member who taps a button on another member's group /start reply.
 BUTTON_NOT_YOURS = "ဒီခလုတ်က တခြားသူရဲ့ /start အတွက်ပါဗျာ။ ကိုယ်တိုင်စစ်ချင်ရင် /start (သို့) /expiry, /points ကိုရိုက်ပေးပါဗျာ။"
 TRY_LATER = "ကျွန်တော်နည်းနည်းအယ်ရာတက်နေလို့ ခနစောင့်ပြီးပြန်မေးပေးပါဗျာ။"
+# Plain text: Telegram turns the commands into tappable links by itself.
+HELP = (
+    "🤖 MMDT Member Bot အသုံးပြုနည်း\n\n"
+    "/expiry – Membership ကုန်ဆုံးမယ့်ရက် ကြည့်မယ်\n"
+    "/points – ရရှိထားတဲ့ MMDT Points ကြည့်မယ်\n"
+    "/start – Bot ကို စတင်အသုံးပြုမယ်\n"
+    "/help – အသုံးပြုနည်း ပြန်ကြည့်မယ်\n\n"
+    "ℹ️ ကိုယ့် Telegram username နဲ့ ရှာပေးတာဖြစ်လို့ ကိုယ့်အချက်အလက်ကိုပဲ ကြည့်လို့ရပါတယ်ဗျာ။\n\n"
+    "❓ ရှာမတွေ့ရင် (သို့) username ပြောင်းထားရင် Admin Team ကို ဆက်သွယ်ပေးပါဗျာ။"
+)
 
 
 def keyboard() -> InlineKeyboardMarkup:
@@ -72,11 +96,35 @@ def keyboard() -> InlineKeyboardMarkup:
     ]])
 
 
-def reply_for(result: Result, today: Optional[date] = None) -> str:
-    """Expiry reply text for a lookup result."""
+def myanmar_today(now: Optional[datetime] = None) -> date:
+    """Today's date in Myanmar; the server clock runs on UTC, 6.5 hours behind."""
+    return (now or datetime.now(timezone.utc)).astimezone(MYANMAR_TIME).date()
+
+
+def _expiry_status(expires: date, today: date, buttons: bool) -> str:
+    """Plain-text expiry message; the last day itself still counts as a member day."""
+    days_left = (expires - today).days
+    shown = f"{expires:%d-%b-%Y}"
+    renew_tip = RENEW_WITH_BUTTON_OR_POINTS if buttons else RENEW_WITH_POINTS
+    if days_left < 0:
+        return f"{EXPIRY_TITLE}\n\n❌ {shown} မှာ သက်တမ်းကုန်သွားပါပြီ။\n\n{RENEW_WITH_ADMIN}"
+    if days_left == 0:
+        return f"{EXPIRY_TITLE}\n\n⚠️ ဒီနေ့ ({shown}) သက်တမ်းကုန်ပါမယ်။\n\n{renew_tip}"
+    if days_left <= ENDING_SOON_DAYS:
+        return (
+            f"{EXPIRY_TITLE}\n\n⚠️ {shown} အထိပဲ သက်တမ်းရှိပါတော့တယ်။\n"
+            f"⏳ {days_left} ရက်ပဲ ကျန်ပါတော့တယ်။\n\n{renew_tip}"
+        )
+    return (
+        f"{EXPIRY_TITLE}\n\n✅ {shown} အထိ သက်တမ်းရှိပါတယ်။\n"
+        f"⏳ {days_left} ရက် ကျန်ပါသေးတယ်ဗျာ။"
+    )
+
+
+def reply_for(result: Result, today: Optional[date] = None, buttons: bool = False) -> str:
+    """Expiry reply text for a lookup result; `buttons` says if the two buttons are shown."""
     if isinstance(result, Found):
-        verb = "expired" if result.expires < (today or date.today()) else "expires"
-        return f"Your membership {verb} on {result.expires:%d-%b-%Y}."
+        return _expiry_status(result.expires, today or myanmar_today(), buttons)
     if isinstance(result, NotRegistered):
         return NOT_REGISTERED
     return CANNOT_CONFIRM  # NoDate and Ambiguous: do not guess
@@ -215,7 +263,8 @@ async def _lookup_reply(
                     link_preview_options=LinkPreviewOptions(is_disabled=True),
                 )
             return text, options
-        return reply_for(await directory.lookup(user.username)), options
+        result = await directory.lookup(user.username)
+        return reply_for(result, buttons=kind == "private"), options
     except SourceUnavailable:
         return TRY_LATER, options
     except Exception as exc:  # never fall through to "not registered" on a fault
@@ -230,6 +279,18 @@ async def welcome(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if _chat_kind(context, update.effective_chat) != "other" and update.effective_user is not None:
         sent = await message.reply_text(WELCOME, reply_markup=keyboard())
         _remember_requester(context, update.effective_chat, sent, message)
+
+
+async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Fixed guide to the commands: no Sheet lookup, so people not in the Sheet can use it."""
+    message = update.message
+    if message is None:
+        return
+    kind = _chat_kind(context, update.effective_chat)
+    if kind == "other":
+        return
+    # Like /expiry and /points: buttons only in a direct message.
+    await message.reply_text(HELP, reply_markup=keyboard() if kind == "private" else None)
 
 
 async def _command(update: Update, context: ContextTypes.DEFAULT_TYPE, points: bool) -> None:
@@ -352,6 +413,7 @@ async def on_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
 def register(application: Application) -> None:
     application.add_handler(TypeHandler(Update, guard_groups), group=-1)
     chats = filters.ChatType.PRIVATE | filters.ChatType.GROUPS
+    application.add_handler(CommandHandler("help", help_command, filters=chats))
     application.add_handler(CommandHandler("start", welcome, filters=chats))
     application.add_handler(CommandHandler("expiry", expiry_command, filters=chats))
     application.add_handler(CommandHandler("points", points_command, filters=chats))
