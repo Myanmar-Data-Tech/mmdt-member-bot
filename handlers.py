@@ -16,7 +16,7 @@ from __future__ import annotations
 import html
 import logging
 from collections import OrderedDict
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from math import ceil
 from typing import Optional
@@ -56,6 +56,19 @@ NO_POINTS = "Member Point ရှာမတွေ့ပါဘူးဗျာ။ Ad
 WELCOME = "MMDT Member Bot လေးကနေကြိုဆိုပါတယ်။ နေကောင်းကျန်းမာရဲ့လားဗျာ။"
 NOT_REGISTERED = "သင့်ရဲ့ telegram account နဲ့ membership ရှာလို့မတွေ့ပါဘူးဗျာ။Telegram Name Change ထားတာဆိုရင်တော့ပြောင်းတဲ့ Request တင်ရပါတယ်ဗျာ။ တင်ပြီးသားစစ်မရတာဆိုရင်တော့  Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
 CANNOT_CONFIRM = "သင့် membership အတွက် expiry date ကိုမတွေ့လို့ပါဗျာ ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
+EXPIRY_TITLE = "📅 သင့်ရဲ့ MMDT Membership"
+# Where to see points. /points comes early: further along, phones can wrap it after the slash.
+RENEW_WITH_POINTS = (  # groups: no buttons under the reply
+    "💡 ပွိုင့်ကိုကြည့်ဖို့ /points ကို chat မှ ခေါ်ပြီး "
+    "သက်တမ်းတိုးဖို့ လိုအပ်တဲ့ ပွိုင့်ကို ကြည့်နိုင်ပါတယ်ဗျာ။"
+)
+RENEW_WITH_BUTTON_OR_POINTS = (  # direct messages: buttons under the reply
+    "💡 ပွိုင့်ကိုကြည့်ဖို့ /points ကို chat မှ ခေါ်ပြီးဖြစ်စေ ဒါမှမဟုတ် "
+    "⭐ My MMDT point ခလုတ်ကို နှိပ်ပြီးဖြစ်စေ သက်တမ်းတိုးဖို့ လိုအပ်တဲ့ ပွိုင့်ကို ကြည့်နိုင်ပါတယ်ဗျာ။"
+)
+RENEW_WITH_ADMIN = "သက်တမ်းတိုးချင်ရင် Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
+ENDING_SOON_DAYS = 30  # from this many days left, the expiry reply also points to /points
+MYANMAR_TIME = timezone(timedelta(hours=6, minutes=30))  # no daylight saving
 # Points rules: balance needed for renewal, and what each kind of event is worth.
 POINTS_GOAL = 20
 ATTENDANCE_POINTS = 1
@@ -86,11 +99,35 @@ def keyboard() -> InlineKeyboardMarkup:
     ]])
 
 
-def reply_for(result: Result, today: Optional[date] = None) -> str:
-    """Expiry reply text for a lookup result."""
+def myanmar_today(now: Optional[datetime] = None) -> date:
+    """Today's date in Myanmar; the server clock runs on UTC, 6.5 hours behind."""
+    return (now or datetime.now(timezone.utc)).astimezone(MYANMAR_TIME).date()
+
+
+def _expiry_status(expires: date, today: date, buttons: bool) -> str:
+    """Plain-text expiry message; the last day itself still counts as a member day."""
+    days_left = (expires - today).days
+    shown = f"{expires:%d-%b-%Y}"
+    renew_tip = RENEW_WITH_BUTTON_OR_POINTS if buttons else RENEW_WITH_POINTS
+    if days_left < 0:
+        return f"{EXPIRY_TITLE}\n\n❌ {shown} မှာ သက်တမ်းကုန်သွားပါပြီ။\n\n{RENEW_WITH_ADMIN}"
+    if days_left == 0:
+        return f"{EXPIRY_TITLE}\n\n⚠️ ဒီနေ့ ({shown}) သက်တမ်းကုန်ပါမယ်။\n\n{renew_tip}"
+    if days_left <= ENDING_SOON_DAYS:
+        return (
+            f"{EXPIRY_TITLE}\n\n⚠️ {shown} အထိပဲ သက်တမ်းရှိပါတော့တယ်။\n"
+            f"⏳ {days_left} ရက်ပဲ ကျန်ပါတော့တယ်။\n\n{renew_tip}"
+        )
+    return (
+        f"{EXPIRY_TITLE}\n\n✅ {shown} အထိ သက်တမ်းရှိပါတယ်။\n"
+        f"⏳ {days_left} ရက် ကျန်ပါသေးတယ်ဗျာ။"
+    )
+
+
+def reply_for(result: Result, today: Optional[date] = None, buttons: bool = False) -> str:
+    """Expiry reply text for a lookup result; `buttons` says if the two buttons are shown."""
     if isinstance(result, Found):
-        verb = "expired" if result.expires < (today or date.today()) else "expires"
-        return f"Your membership {verb} on {result.expires:%d-%b-%Y}."
+        return _expiry_status(result.expires, today or myanmar_today(), buttons)
     if isinstance(result, NotRegistered):
         return NOT_REGISTERED
     return CANNOT_CONFIRM  # NoDate and Ambiguous: do not guess
@@ -229,7 +266,8 @@ async def _lookup_reply(
                     link_preview_options=LinkPreviewOptions(is_disabled=True),
                 )
             return text, options
-        return reply_for(await directory.lookup(user.username)), options
+        result = await directory.lookup(user.username)
+        return reply_for(result, buttons=kind == "private"), options
     except SourceUnavailable:
         return TRY_LATER, options
     except Exception as exc:  # never fall through to "not registered" on a fault
