@@ -219,6 +219,13 @@ def test_a_reply_to_the_my_expiry_button_belongs_to_the_member_who_tapped(sent):
     assert ctx.application.bot_data["button_requesters"][(GROUP, 8)] == OWNER
 
 
+def test_after_a_restart_a_reply_to_the_bot_itself_is_not_locked():
+    message = Mock()
+    message.chat.type = "supergroup"
+    message.reply_to_message.from_user = Mock(id=1, is_bot=True)
+    assert not handlers._is_other_members_button(make_ctx(make_directory()), message, Mock(id=OWNER))
+
+
 def test_unregistered_group_is_ignored(sent):
     assert tap_save(make_ctx(make_directory()), "supergroup", -1999) == []
     assert sent == []

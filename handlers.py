@@ -350,6 +350,8 @@ def _member_id(message) -> Optional[int]:
     Anonymous admins (GroupAnonymousBot), channels posting as themselves and Telegram's own
     service sender all show a shared id that never matches the real person tapping a button.
     """
+    if getattr(getattr(message, "from_user", None), "is_bot", None) is True:  # e.g. this bot
+        return None
     user_id = getattr(getattr(message, "from_user", None), "id", None)
     if not isinstance(user_id, int) or isinstance(user_id, bool) or user_id in SHARED_SENDER_IDS:
         return None
