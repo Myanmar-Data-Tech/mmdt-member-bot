@@ -7,15 +7,15 @@ What this deploys: one Cloud Run service (webhook), one runtime service account 
 Sharing the file to the service account as Viewer exposes **every tab and column** (names, emails, status) to anything that runs as that account. The bot's code mitigates this but cannot remove it:
 
 - it requests only the header row and the `tele_name`, `expired_date`, `mem_points` and optional `tele_id` columns, found by header name, for the one tab (resolved from the gid);
-- it keeps only username → (date, points) in memory and never returns or logs other columns, usernames, dates or points.
+- it keeps only Telegram ID or username → (date, points) in memory and never returns or logs other columns, usernames, dates or points.
 
-The expected header row is `id | full_name | email | cohort_id | tele_name | country | first_joined_date | latest_renew_date | expired_date | status | mem_points` (order is free; names must match, each exactly once).
+The expected header row is `id | full_name | email | cohort_id | tele_name | country | first_joined_date | latest_renew_date | expired_date | status | mem_points` (order is free; names must match, each exactly once). An optional `tele_id` column, at most once, holds each member's numeric Telegram ID.
 
 Anyone who can push to `main` can change that code or read the secrets, so treat write access to this repo as access to the member data. The safer alternative (a separate bot-only sheet fed by `IMPORTRANGE`) was declined for this release; it is a small change later.
 
 ## Accepted risk: access is by username in the Sheet
 
-Who may ask is decided only by the sender's Telegram username in the `tele_name` column, not by group membership (so the bot needs no admin rights). Therefore a person who takes over a former member's @username, or a person still listed in the Sheet who has left the group, can still read that row's expiry date and points (those two values only, never a name, email or status). The admin team keeps the Sheet correct.
+Who may ask is decided only by the sender's Telegram username in the `tele_name` column, not by group membership (so the bot needs no admin rights). A row with a `tele_id` answers only that Telegram account. For rows without one, a person who takes over a former member's @username, or a person still listed in the Sheet who has left the group, can still read that row's expiry date and points (those two values only, never a name, email or status). The admin team keeps the Sheet correct.
 
 ## Values used below
 
@@ -141,6 +141,8 @@ export ALLOWED_GROUP_IDS=-1001234567890   # comma-separated chat ids of the regi
     | `SHEET_ID` / `SHEET_GID` | values above (Actions **variables**, not secrets; see "Switching to a new sheet") |
     | `ALLOWED_GROUP_IDS` | comma-separated ids of the registered private groups, e.g. `-1001234567890,-1009876543210` (required; the service will not start without it). Get an id by opening the group in web.telegram.org: `#-1234567890` in the URL means `-1001234567890`. Not secret. |
     | `EVENTS_URL` | Optional. An `https://` link shown under the My MMDT point reply; leave it unset to use the built-in default. It must not contain `@`. A value that is not `https://` stops the new revision from starting, so the deploy fails and the old revision keeps running. |
+    | `SAVE_ID_ENABLED` | Optional. `off` turns Save my Telegram ID off; on when unset. Any other value stops the new revision from starting. |
+    | `SMTP_PASSWORD_VERSION` | Optional. Version of the `smtp-password` secret, e.g. `1`. Leave it unset until the secrets in "Email for Save my Telegram ID" exist, or the deploy fails. |
 
     After adding a group: add the bot to it as a normal member (**no admin rights needed**; the bot never asks Telegram who is in a group), update this variable, redeploy, and re-run `set_webhook.py set` (step 15's command) so `my_chat_member` updates are delivered. The bot leaves any group not in the list.
 
@@ -174,6 +176,33 @@ No code change is needed; the sheet is configuration only.
 3. Redeploy so Cloud Run picks up the variables: merging to `main` does it, or re-run the **Deploy to Cloud Run** workflow when only variables changed.
 
 Until the sheet is shared, users get "Sorry, we cannot check right now. Please try again later." (a 403 or 404 in the logs). The first row must have the headers listed above, including `mem_points`.
+
+## Email for Save my Telegram ID (optional)
+
+The button stays hidden until these three settings are present. The bot always sends through `smtp.gmail.com`, port 465 with TLS.
+
+| Setting | Value |
+|---|---|
+| `SMTP_USER` | Gmail address that sends the email, e.g. `bot-sender@example.com` |
+| `SMTP_PASSWORD` | App Password of that account, not its normal password |
+| `REPORT_EMAIL` | Admin address that receives the email, e.g. `admin@example.com` |
+
+**Personal data:** each email contains the member's Telegram ID, username and Telegram name, where the request was sent from (private chat, or the group's name) and the time. It is sent only when the member taps **Save my Telegram ID**, it goes only to `REPORT_EMAIL`, and a copy stays in the sending account's Sent folder.
+
+1. Use an account owned by MMDT, not a personal one, so access does not depend on one person.
+2. In that Google Account, turn on **2-Step Verification**, then create an **App Password** at https://myaccount.google.com/apppasswords. An organisation can block App Passwords; an admin must then allow them.
+3. Store the three values in Secret Manager. The addresses go there too because Actions variables are visible in this public repo's logs. Type each value at the hidden prompt (the App Password without spaces).
+   ```bash
+   for s in smtp-user smtp-password report-email; do
+     printf '%s: ' "$s"; read -rs VALUE; echo
+     printf %s "$VALUE" | gcloud secrets create "$s" --data-file=-; unset VALUE
+     gcloud secrets add-iam-policy-binding "$s" \
+       --member="serviceAccount:$RUNTIME_SA_EMAIL" --role=roles/secretmanager.secretAccessor
+   done
+   ```
+4. Add an empty `tele_id` column to the sheet, set the Actions variable `SMTP_PASSWORD_VERSION` to `1`, and redeploy.
+
+To change the password later, add a secret version, set `SMTP_PASSWORD_VERSION` to it and redeploy. To turn the feature off, set `SAVE_ID_ENABLED` to `off` and redeploy. For local use, put the three settings in `.env`.
 
 ## Local check with fake data
 
