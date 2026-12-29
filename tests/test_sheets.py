@@ -170,6 +170,19 @@ def test_lookup_points(name, expected):
     assert asyncio.run(d.lookup_points(name)) == expected
 
 
+def test_low_points_count_includes_only_unambiguous_balances_below_threshold():
+    _, d = make()
+    assert asyncio.run(d.count_low_points(3.0)) == 6
+
+
+def test_low_points_count_counts_a_member_once_when_rows_repeat():
+    session = FakeSheetsSession()
+    bob = next(row for row in session.rows if row[4] == "Bob_Fake")
+    session.rows.append(bob.copy())
+    _, d = make(session)
+    assert asyncio.run(d.count_low_points(3.0)) == 6
+
+
 def test_duplicate_rows_with_different_points_do_not_break_expiry():
     _, d = make()
     assert lookup(d, "dupe_pts_fake") == Found(date(2027, 4, 30))   # dates agree

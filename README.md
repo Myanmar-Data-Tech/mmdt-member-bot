@@ -15,7 +15,7 @@ For member data, the bot only ever replies with the asker's own `expired_date` o
 
 ## How it works
 
-```
+```text
 Telegram  --webhook-->  Starlette app (app.py) on Cloud Run  --read-only-->  Google Sheets API
 ```
 
@@ -53,13 +53,15 @@ To try the bot against Telegram for real, create your own test bot with [BotFath
 Environment variable names (see [.env.example](.env.example)):
 
 | Name | Purpose |
-|---|---|
+| --- | --- |
 | `TELEGRAM_BOT_TOKEN` | Bot token from BotFather (secret) |
 | `TELEGRAM_WEBHOOK_SECRET` | Secret the webhook header is checked against (secret) |
 | `SHEET_ID` | Id of the members Google Sheet |
 | `SHEET_GID` | `gid` of the members tab |
 | `ALLOWED_GROUP_IDS` | Comma-separated chat ids of registered groups, for example `-1001234567890,-1009876543210`. Required; a bad or empty value stops startup |
 | `EVENTS_URL` | Optional `https://` link shown under the My MMDT point reply. Defaults to the MMDT Events site when unset |
+| `MONTHLY_NOTIFICATION_SECRET` | Secret Manager value required to call `POST /notifications/monthly`. Use a 16-256 character random value |
+| `ADMIN_CHAT_ID` | Telegram chat ID that receives the aggregate monthly report. Required when `MONTHLY_NOTIFICATION_SECRET` is set; use an admin-only group or the administrator's private chat |
 
 `PORT` is set by Cloud Run. `scripts/set_webhook.py` registers, inspects or removes the webhook by hand; the app never does.
 
@@ -70,6 +72,21 @@ Environment variable names (see [.env.example](.env.example)):
 3. Add the id to `ALLOWED_GROUP_IDS` (after a comma), redeploy, and re-run `python scripts/set_webhook.py set "$URL/telegram"` once so Telegram also sends `my_chat_member` updates.
 
 A wrong id, or a group that is later upgraded to a supergroup (it gets a new id), makes the bot treat that group as unregistered and leave it. Add the new id before or right after upgrading.
+
+### Monthly low-points statistics
+
+Configure Cloud Scheduler (or another scheduler) to POST to `/notifications/monthly` once per month, preferably near the end of the month in the UTC time zone (for example, 23:55 UTC on its last day). The report month is the current UTC month when the endpoint runs, and its count is the current Google Sheet snapshot at that time; it is not a historical month-end statistic. The bot sends one report to `ADMIN_CHAT_ID` with only the number of members whose unambiguous `mem_points` balance is below 3. It does not identify or message individual members.
+
+Firestore stores a pending claim while delivery is in progress and a sent marker afterward. A pending claim can be reclaimed after its five-minute lease expires, so a process stopping before delivery does not permanently lose the month's report when scheduler retries continue beyond that lease. Since Telegram delivery and Firestore updates cannot be atomic, an ambiguous delivery outcome (for example, a timeout after Telegram accepted the message) can result in a duplicate when the lease expires. A concurrent request receives an `in_progress` status and HTTP 503 so the scheduler can retry; a delivered report returns `sent`, and a later request returns `already_sent`. Responses contain only the report month and status, never the aggregate count. Markers expire after 120 days. See [docs/gcp-setup.md](docs/gcp-setup.md) for setup details.
+
+Call the endpoint from Cloud Scheduler or another scheduler with:
+
+```text
+POST https://YOUR-CLOUD-RUN-URL/notifications/monthly
+x-monthly-notification-secret: YOUR-MONTHLY-NOTIFICATION-SECRET
+```
+
+Use a private administrator chat where practical; otherwise restrict the destination to a small admin-only group. Even an aggregate count can reveal information about a very small group. Keep `MONTHLY_NOTIFICATION_SECRET` strong, private, and separate from the Telegram webhook secret. The administrator must have started the bot in a private chat, or the configured restricted group must include the bot as a member.
 
 ## Deployment
 

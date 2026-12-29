@@ -11,11 +11,12 @@ import hmac
 import json
 import logging
 from collections import OrderedDict
+from datetime import datetime, timezone
 from typing import Optional
 
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import PlainTextResponse, Response
+from starlette.responses import JSONResponse, PlainTextResponse, Response
 from starlette.routing import Route
 from telegram import Update
 from telegram.ext import Application
@@ -23,10 +24,13 @@ from telegram.ext import Application
 import handlers
 import logging_utils
 from config import Settings
+from notification_store import FirestoreMonthlyReportStore, MonthlyReportStore
 from sheets import MemberDirectory, adc_client
 
 log = logging.getLogger("mmdt_bot.app")
 SECRET_HEADER = "x-telegram-bot-api-secret-token"
+NOTIFICATION_SECRET_HEADER = "x-monthly-notification-secret"
+LOW_POINTS_THRESHOLD = 3.0
 
 
 class RecentIds:
@@ -49,6 +53,7 @@ def create_app(
     settings: Optional[Settings] = None,
     application: Optional[Application] = None,
     directory: Optional[MemberDirectory] = None,
+    monthly_report_store: MonthlyReportStore | None = None,
 ) -> Starlette:
     logging_utils.setup_logging()
     settings = settings or Settings.from_env()
@@ -63,9 +68,73 @@ def create_app(
     application.bot_data["directory"] = directory
     application.bot_data["allowed_groups"] = frozenset(settings.allowed_group_ids)
     application.bot_data["events_url"] = settings.events_url
+    if monthly_report_store is None and settings.notification_secret:
+        monthly_report_store = FirestoreMonthlyReportStore()
     handlers.register(application)
     recent = RecentIds()
     expected = settings.webhook_secret.encode()
+
+    async def monthly_notifications(request: Request) -> Response:
+        if not settings.notification_secret:
+            return PlainTextResponse("notifications not configured", status_code=503)
+        provided = request.headers.get(NOTIFICATION_SECRET_HEADER, "")
+        if not hmac.compare_digest(provided.encode(), settings.notification_secret.encode()):
+            return PlainTextResponse("forbidden", status_code=403)
+
+        if monthly_report_store is None or settings.admin_chat_id is None:
+            return PlainTextResponse("notifications not configured", status_code=503)
+
+        month = datetime.now(timezone.utc).strftime("%Y-%m")
+        try:
+            claim = await monthly_report_store.claim_monthly_report(month)
+        except Exception as exc:
+            log.error("monthly report claim failed: %s", type(exc).__name__)
+            return JSONResponse({"error": "report delivery unavailable"}, status_code=503)
+        if claim.status == "sent":
+            return JSONResponse({"month": month, "status": "already_sent"})
+        if claim.status == "in_progress":
+            return JSONResponse(
+                {"month": month, "status": "in_progress"}, status_code=503
+            )
+        if claim.token is None:
+            log.error("monthly report claim did not include an ownership token")
+            return JSONResponse({"error": "report delivery unavailable"}, status_code=503)
+
+        async def release_claim() -> None:
+            try:
+                await monthly_report_store.release_monthly_report(month, claim.token)
+            except Exception as exc:
+                log.error("monthly report claim release failed: %s", type(exc).__name__)
+
+        try:
+            count = await directory.count_low_points(LOW_POINTS_THRESHOLD)
+        except Exception:
+            log.error("monthly report sheet lookup failed")
+            await release_claim()
+            return JSONResponse({"error": "report data unavailable"}, status_code=503)
+
+        text = (
+            f"Monthly low-points report for {month}: "
+            f"{count} members have fewer than {LOW_POINTS_THRESHOLD:g} points."
+        )
+        try:
+            await application.bot.send_message(chat_id=settings.admin_chat_id, text=text)
+        except Exception as exc:
+            log.error("monthly report delivery failed: %s", type(exc).__name__)
+            await release_claim()
+            return JSONResponse({"error": "report delivery failed"}, status_code=503)
+
+        try:
+            completed = await monthly_report_store.complete_monthly_report(
+                month, claim.token
+            )
+        except Exception as exc:
+            log.error("monthly report completion failed: %s", type(exc).__name__)
+            return JSONResponse({"error": "report status unavailable"}, status_code=503)
+        if not completed:
+            log.error("monthly report claim was lost before completion")
+            return JSONResponse({"error": "report status unavailable"}, status_code=503)
+        return JSONResponse({"month": month, "status": "sent"})
 
     async def telegram(request: Request) -> Response:
         # 1. Authenticate before touching the body.
@@ -101,10 +170,23 @@ def create_app(
 
     @contextlib.asynccontextmanager
     async def lifespan(_app):
-        await application.initialize()
+        initialized = False
         try:
+            await application.initialize()
+            initialized = True
             yield
         finally:
-            await application.shutdown()
+            try:
+                if initialized:
+                    await application.shutdown()
+            finally:
+                if monthly_report_store is not None:
+                    monthly_report_store.close()
 
-    return Starlette(routes=[Route("/telegram", telegram, methods=["POST"])], lifespan=lifespan)
+    return Starlette(
+        routes=[
+            Route("/telegram", telegram, methods=["POST"]),
+            Route("/notifications/monthly", monthly_notifications, methods=["POST"]),
+        ],
+        lifespan=lifespan,
+    )

@@ -386,3 +386,16 @@ class MemberDirectory:
             log.warning("ambiguous member rows: count=%d", len(values))  # no identifiers
             return Ambiguous()
         return NoPoints() if values[0] is None else PointsFound(values[0])
+
+    async def count_low_points(self, threshold: float = 3.0) -> int:
+        """Count members with an unambiguous balance below threshold."""
+        snapshot = await self._snapshot_now()
+        count = 0
+        for rows in snapshot.values():
+            values = [row[1] for row in rows]
+            if len(set(values)) > 1:
+                continue
+            points = values[0]
+            if points is not None and points < threshold:
+                count += 1
+        return count

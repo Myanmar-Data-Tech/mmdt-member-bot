@@ -1,11 +1,14 @@
 import json
 import pathlib
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from starlette.testclient import TestClient
+from telegram.error import Forbidden, RetryAfter
 
 import app as app_module
 from config import DEFAULT_EVENTS_URL, Settings
+from notification_store import MonthlyReportClaim
 
 SECRET = "test-secret-0123456789"
 HEADERS = {"X-Telegram-Bot-Api-Secret-Token": SECRET, "Content-Type": "application/json"}
@@ -26,6 +29,35 @@ class FakeApplication:
 
     async def process_update(self, update):
         self.processed.append(update.update_id)
+
+
+class FakeMonthlyReportStore:
+    def __init__(self):
+        self.pending = {}
+        self.sent = set()
+
+    async def claim_monthly_report(self, month):
+        if month in self.sent:
+            return MonthlyReportClaim("sent")
+        if month in self.pending:
+            return MonthlyReportClaim("in_progress")
+        token = f"token-{month}"
+        self.pending[month] = token
+        return MonthlyReportClaim("claimed", token)
+
+    async def complete_monthly_report(self, month, token):
+        if self.pending.get(month) == token:
+            del self.pending[month]
+            self.sent.add(month)
+            return True
+        return False
+
+    async def release_monthly_report(self, month, token):
+        if self.pending.get(month) == token:
+            del self.pending[month]
+
+    def close(self):
+        pass
 
 
 def update_json(update_id=1):
@@ -115,6 +147,155 @@ def test_handler_failure_still_returns_200(parts):
     assert post(client, update_json(11)).status_code == 200
 
 
+def test_monthly_report_is_aggregate_only_and_admin_only():
+    secret = "notification-secret-012345"
+    settings = Settings(
+        bot_token="1:fake",
+        webhook_secret=SECRET,
+        sheet_id="S",
+        sheet_gid=1,
+        notification_secret=secret,
+        admin_chat_id=-10042,
+    )
+    fake = FakeApplication()
+    fake.bot = Mock()
+    fake.bot.send_message = AsyncMock()
+    directory = Mock()
+    directory.count_low_points = AsyncMock(return_value=2)
+    store = FakeMonthlyReportStore()
+
+    with TestClient(app_module.create_app(
+        settings, application=fake, directory=directory, monthly_report_store=store
+    )) as client:
+        forbidden = client.post("/notifications/monthly", headers={
+            "x-monthly-notification-secret": "wrong"
+        })
+        assert forbidden.status_code == 403
+
+        result = client.post("/notifications/monthly", headers={
+            "x-monthly-notification-secret": secret
+        })
+
+    assert result.status_code == 200
+    assert result.json()["status"] == "sent"
+    assert "low_points" not in result.json()
+    fake.bot.send_message.assert_awaited_once()
+    args = fake.bot.send_message.await_args.kwargs
+    assert args["chat_id"] == -10042
+    assert args["text"].endswith("2 members have fewer than 3 points.")
+    assert "alice_fake" not in args["text"] and "nobody_here" not in args["text"]
+    directory.count_low_points.assert_awaited_once_with(3.0)
+
+
+def test_monthly_report_retry_does_not_resend():
+    secret = "notification-secret-012345"
+    settings = Settings("1:fake", SECRET, "S", 1, notification_secret=secret,
+                        admin_chat_id=42)
+    fake = FakeApplication()
+    fake.bot = Mock()
+    fake.bot.send_message = AsyncMock()
+    directory = Mock()
+    directory.count_low_points = AsyncMock(side_effect=[1, 7])
+    store = FakeMonthlyReportStore()
+
+    with TestClient(app_module.create_app(
+        settings, application=fake, directory=directory, monthly_report_store=store
+    )) as client:
+        result = client.post("/notifications/monthly", headers={
+            "x-monthly-notification-secret": secret
+        })
+        retry = client.post("/notifications/monthly", headers={
+            "x-monthly-notification-secret": secret
+        })
+
+    assert result.status_code == 200
+    assert result.json()["status"] == "sent"
+    assert retry.json()["status"] == "already_sent"
+    assert result.json()["month"] == retry.json()["month"]
+    assert "low_points" not in retry.json()
+    assert retry.status_code == 200
+    directory.count_low_points.assert_awaited_once_with(3.0)
+    fake.bot.send_message.assert_awaited_once()
+
+
+def test_monthly_report_in_progress_is_retryable_without_recounting():
+    secret = "notification-secret-012345"
+    settings = Settings("1:fake", SECRET, "S", 1, notification_secret=secret,
+                        admin_chat_id=42)
+    fake = FakeApplication()
+    directory = Mock()
+    directory.count_low_points = AsyncMock()
+
+    class BusyStore(FakeMonthlyReportStore):
+        async def claim_monthly_report(self, month):
+            return MonthlyReportClaim("in_progress")
+
+    with TestClient(app_module.create_app(
+        settings, application=fake, directory=directory, monthly_report_store=BusyStore()
+    )) as client:
+        result = client.post("/notifications/monthly", headers={
+            "x-monthly-notification-secret": secret
+        })
+
+    assert result.status_code == 503
+    assert result.json()["status"] == "in_progress"
+    directory.count_low_points.assert_not_awaited()
+
+
+def test_monthly_report_not_configured_returns_503():
+    settings = Settings("1:fake", SECRET, "S", 1)
+    fake = FakeApplication()
+    with TestClient(app_module.create_app(settings, application=fake, directory=object())) as client:
+        result = client.post("/notifications/monthly")
+    assert result.status_code == 503
+
+
+def test_monthly_report_sheet_failure_returns_503():
+    secret = "notification-secret-012345"
+    settings = Settings("1:fake", SECRET, "S", 1, notification_secret=secret,
+                        admin_chat_id=42)
+    directory = Mock()
+    directory.count_low_points = AsyncMock(side_effect=RuntimeError("private details"))
+    fake = FakeApplication()
+    store = FakeMonthlyReportStore()
+    with TestClient(app_module.create_app(
+        settings, application=fake, directory=directory, monthly_report_store=store
+    )) as client:
+        result = client.post("/notifications/monthly", headers={
+            "x-monthly-notification-secret": secret
+        })
+    assert result.status_code == 503
+    assert result.json() == {"error": "report data unavailable"}
+    assert "private details" not in result.text
+    assert store.pending == {}
+
+
+@pytest.mark.parametrize("error", [Forbidden("bot blocked"), RetryAfter(1)])
+def test_monthly_report_delivery_failure_can_be_retried(error):
+    secret = "notification-secret-012345"
+    settings = Settings("1:fake", SECRET, "S", 1, notification_secret=secret,
+                        admin_chat_id=42)
+    fake = FakeApplication()
+    fake.bot = Mock()
+    fake.bot.send_message = AsyncMock(side_effect=[error, None])
+    directory = Mock()
+    directory.count_low_points = AsyncMock(return_value=1)
+    store = FakeMonthlyReportStore()
+
+    with TestClient(app_module.create_app(
+        settings, application=fake, directory=directory, monthly_report_store=store
+    )) as client:
+        headers = {"x-monthly-notification-secret": secret}
+        result = client.post("/notifications/monthly", headers=headers)
+        retry = client.post("/notifications/monthly", headers=headers)
+
+    assert result.status_code == 503
+    assert result.json() == {"error": "report delivery failed"}
+    assert retry.status_code == 200
+    assert retry.json()["status"] == "sent"
+    assert fake.bot.send_message.await_count == 2
+
+
 def test_only_post_telegram_exists(parts):
     client, _ = parts
     assert client.get("/telegram").status_code == 405
@@ -122,7 +303,7 @@ def test_only_post_telegram_exists(parts):
 
 
 def test_app_never_registers_the_webhook():
-    src = pathlib.Path(app_module.__file__).read_text().lower()
+    src = pathlib.Path(app_module.__file__).read_text(encoding="utf-8").lower()
     assert "setwebhook" not in src and "set_webhook" not in src
 
 
@@ -145,6 +326,8 @@ def test_settings_validation_names_the_variable_but_not_values(monkeypatch, env,
 
 
 def _required_env(monkeypatch):
+    monkeypatch.delenv("MONTHLY_NOTIFICATION_SECRET", raising=False)
+    monkeypatch.delenv("ADMIN_CHAT_ID", raising=False)
     for k, v in {"TELEGRAM_BOT_TOKEN": "1:x", "TELEGRAM_WEBHOOK_SECRET": SECRET,
                  "SHEET_ID": "s", "SHEET_GID": "1", "ALLOWED_GROUP_IDS": "-1001"}.items():
         monkeypatch.setenv(k, v)
@@ -165,3 +348,21 @@ def test_events_url_must_be_https(monkeypatch):
     monkeypatch.setenv("EVENTS_URL", "http://events.example.test/")
     with pytest.raises(RuntimeError, match="EVENTS_URL"):
         Settings.from_env()
+
+
+def test_monthly_reports_require_nonzero_integer_admin_chat_id(monkeypatch):
+    _required_env(monkeypatch)
+    monkeypatch.setenv("MONTHLY_NOTIFICATION_SECRET", "notification-secret-012345")
+    with pytest.raises(RuntimeError, match="ADMIN_CHAT_ID is required"):
+        Settings.from_env()
+
+    monkeypatch.setenv("ADMIN_CHAT_ID", "not-a-chat-id")
+    with pytest.raises(RuntimeError, match="ADMIN_CHAT_ID must be an integer"):
+        Settings.from_env()
+
+    monkeypatch.setenv("ADMIN_CHAT_ID", "0")
+    with pytest.raises(RuntimeError, match="ADMIN_CHAT_ID must be a non-zero integer"):
+        Settings.from_env()
+
+    monkeypatch.setenv("ADMIN_CHAT_ID", "-10042")
+    assert Settings.from_env().admin_chat_id == -10042

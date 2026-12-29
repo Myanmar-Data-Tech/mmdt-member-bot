@@ -128,6 +128,16 @@ def test_expiry_button_and_command_still_work_in_group_and_dm():
     assert grp.callback_query.message.reply_text.call_args[0][0] == ALICE_EXPIRY_TEXT
 
 
+def test_private_interaction_does_not_persist_member_chat_routing():
+    ctx = make_ctx()
+    store = Mock()
+    store.remember_private_chat = AsyncMock()
+    ctx.application.bot_data["notification_store"] = store
+    update = command_update(USER, "private", "@Bob_FAKE")
+    run(handlers.points_command(update, ctx))
+    store.remember_private_chat.assert_not_awaited()
+
+
 @pytest.mark.parametrize("fn_kind", ["command", "button"])
 @pytest.mark.parametrize("chat_id,kind", [(USER, "private"), (G1, "supergroup")])
 def test_points_without_username_is_not_registered_and_never_looked_up(fn_kind, chat_id, kind):

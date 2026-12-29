@@ -44,7 +44,6 @@ log = logging.getLogger("mmdt_bot.handlers")
 # (a channel posting as itself) and Telegram's service account (linked-channel posts).
 SHARED_SENDER_IDS = frozenset({1087968824, 136817688, 777000})
 REQUESTERS_KEPT = 5000  # newest group /start replies whose requester is remembered
-
 EXPIRY_CALLBACK = "expiry"
 POINTS_CALLBACK = "points"
 
