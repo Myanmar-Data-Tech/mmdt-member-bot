@@ -14,7 +14,7 @@ import math
 import random
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any, Callable, Optional
 
@@ -63,6 +63,10 @@ Result = Found | NotRegistered | NoDate | Ambiguous
 @dataclass(frozen=True)
 class PointsFound:
     points: float  # finite and >= 0
+    # The member's expiry date, for the pace line in the points reply. None when blank,
+    # unreadable or different across the member's rows. Left out of ==, so a result still
+    # equals PointsFound(points).
+    expires: Optional[date] = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -387,4 +391,8 @@ class MemberDirectory:
         if len(set(values)) > 1:
             log.warning("ambiguous member rows: count=%d", len(values))  # no identifiers
             return Ambiguous()
-        return NoPoints() if values[0] is None else PointsFound(values[0])
+        if values[0] is None:
+            return NoPoints()
+        # Same cached snapshot (60 s), so this second read costs no Sheets call.
+        dates = set(await self._rows(username, 0) or ())
+        return PointsFound(values[0], dates.pop() if len(dates) == 1 else None)

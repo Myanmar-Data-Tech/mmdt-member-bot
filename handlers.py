@@ -71,6 +71,10 @@ MYANMAR_TIME = timezone(timedelta(hours=6, minutes=30))  # no daylight saving
 POINTS_GOAL = 20
 ATTENDANCE_POINTS = 1
 FACILITATOR_POINTS = 5
+# Most events a member can realistically attend in a week. Above this pace, the points reply
+# still shows the number but warns that it may be hard to reach in time.
+MAX_EVENTS_PER_WEEK = 4
+HARD_TO_REACH = "အချိန်မီဖို့ ခက်နိုင်ပါတယ်ဗျာ။"
 REWARD_NOTE = "💡 ရရှိနိုင်တဲ့ ပွိုင့်တွေက Event အလိုက် ကွာခြားနိုင်ပါတယ်။"
 EVENTS_LINK_TEXT = "📅 MMDT Events တွေ ကြည့်မယ်"
 # Private pop-up for a member who taps a button on another member's group /start reply.
@@ -155,7 +159,38 @@ def _plans(remaining: Decimal) -> str:
     return "\n".join(lines)
 
 
-def _points_progress(balance: float) -> str:
+def _pace(remaining: Decimal, expires: date, today: date) -> Optional[str]:
+    """Deadline and weekly event pace to reach the goal by `expires`, or None if expired.
+
+    Always rounds towards more events, so following the pace never falls short:
+    "every N weeks" rounds N down and "N per week" rounds N up. Counts whole weeks only.
+    """
+    days_left = (expires - today).days
+    if days_left < 0:
+        return None
+    events = ceil(remaining / ATTENDANCE_POINTS)
+    weeks = days_left // 7
+    # Weeks or days only, never the date itself: the points reply carries no expiry date.
+    if days_left == 0:
+        deadline = "📅 သက်တမ်းကုန်ဖို့ ဒီနေ့ နောက်ဆုံးရက်ပါ။"
+    elif weeks == 0:
+        deadline = f"📅 သက်တမ်းကုန်ဖို့ {days_left} ရက် သာကျန်ပါတော့တယ်။"
+    else:
+        deadline = f"📅 သက်တမ်းကုန်ဖို့ {weeks} ပတ် သာကျန်ပါတော့တယ်။"
+    if weeks == 0 or events == 1:
+        pace = f"⏳ သက်တမ်းမကုန်ခင် Event {events} ခု တက်ရောက်ဖို့ လိုပါတယ်။"
+    elif events <= weeks:
+        every = weeks // events
+        when = "အပတ်တိုင်း" if every == 1 else f"{every} ပတ်မှာ တစ်ခါ"
+        pace = f"⏳ {when} Event 1 ခု တက်ရောက်ရင် ပွိုင့်ပြည့်ပါမယ်။"
+    else:
+        pace = f"⏳ တစ်ပတ်ကို Event {ceil(events / weeks)} ခု တက်ရောက်ဖို့ လိုပါတယ်။"
+    if ceil(events / max(weeks, 1)) > MAX_EVENTS_PER_WEEK:  # under a week counts as one
+        pace += f" {HARD_TO_REACH}"
+    return f"{deadline}\n{pace}"
+
+
+def _points_progress(balance: float, expires: Optional[date] = None) -> str:
     """HTML progress message for a balance: bar, status line and, below the goal, plans."""
     # Use decimal arithmetic so a balance of 19.99 shows exactly 0.01 remaining.
     points = Decimal(str(balance))
@@ -167,11 +202,14 @@ def _points_progress(balance: float) -> str:
     if points <= POINTS_GOAL:
         shown += f"/{POINTS_GOAL}"
     summary = f"⭐ <b>သင့်ရဲ့ MMDT Points — {shown}</b>\n{bar} {_amount(percent)}%"
+    # Pace block, placed right after the "points still needed" line; empty when not shown.
+    pace = _pace(remaining, expires, myanmar_today()) if expires and points < POINTS_GOAL else None
+    pace = f"\n\n{pace}" if pace else ""
 
     if points == 0:
         return (
             f"🌱 <b>ပွိုင့်တွေ စတင်စုဆောင်းလိုက်ရအောင်!</b>\n\n{summary}\n\n"
-            f"Membership သက်တမ်းတိုးဖို့ {POINTS_GOAL} ပွိုင့် လိုအပ်ပါတယ်။\n\n"
+            f"Membership သက်တမ်းတိုးဖို့ {POINTS_GOAL} ပွိုင့် လိုအပ်ပါတယ်။{pace}\n\n"
             "<b>ပွိုင့်တွေ ဘယ်လိုရနိုင်မလဲ?</b>\n"
             f"• Event တစ်ခု တက်ရောက်ရင် +{ATTENDANCE_POINTS} ပွိုင့်\n"
             f"• Facilitator အဖြစ် ပါဝင်ကူညီရင် +{FACILITATOR_POINTS} ပွိုင့်\n\n{REWARD_NOTE}"
@@ -195,7 +233,7 @@ def _points_progress(balance: float) -> str:
         return (
             f"🔥 <b>ပွိုင့်ပြည့်ဖို့ နည်းနည်းပဲ လိုပါတော့တယ်!</b>\n\n{summary}\n\n"
             f"သက်တမ်းတိုးဖို့ {needed} ပဲ လိုပါတော့တယ်။\n"
-            f"{ATTENDANCE_POINTS} ပွိုင့်ရတဲ့ Event တစ်ခု တက်ရောက်လိုက်ရုံနဲ့ ပန်းတိုင်ရောက်နိုင်ပါပြီ။"
+            f"{ATTENDANCE_POINTS} ပွိုင့်ရတဲ့ Event တစ်ခု တက်ရောက်လိုက်ရုံနဲ့ ပန်းတိုင်ရောက်နိုင်ပါပြီ။{pace}"
         )
     if remaining <= FACILITATOR_POINTS:
         status = f"ပန်းတိုင်နဲ့ နီးလာပါပြီ။ နောက်ထပ် {needed} ပဲ လိုပါတော့တယ်။"
@@ -204,7 +242,7 @@ def _points_progress(balance: float) -> str:
         status = f"လမ်းတစ်ဝက် {halfway}။ နောက်ထပ် {needed} လိုပါသေးတယ်။"
     else:
         status = f"သက်တမ်းတိုးဖို့ နောက်ထပ် {needed} လိုပါသေးတယ်။"
-    return f"{summary}\n\n🎯 {status}\n\n{_plans(remaining)}\n\n{REWARD_NOTE}"
+    return f"{summary}\n\n🎯 {status}{pace}\n\n{_plans(remaining)}\n\n{REWARD_NOTE}"
 
 
 def events_link(url: str = DEFAULT_EVENTS_URL) -> str:
@@ -215,7 +253,7 @@ def events_link(url: str = DEFAULT_EVENTS_URL) -> str:
 def points_reply_for(result: PointsResult, events_url: str = DEFAULT_EVENTS_URL) -> str:
     """My MMDT point reply text; only a found balance is HTML (with the Events link)."""
     if isinstance(result, PointsFound):
-        return f"{_points_progress(result.points)}\n\n{events_link(events_url)}"
+        return f"{_points_progress(result.points, result.expires)}\n\n{events_link(events_url)}"
     if isinstance(result, NotRegistered):
         return NOT_REGISTERED
     if isinstance(result, NoPoints):
