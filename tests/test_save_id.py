@@ -52,7 +52,8 @@ def ask_expiry(ctx, chat_type="private", chat_id=OWNER, username="alice_fake",
     update = Mock()
     update.effective_chat.type, update.effective_chat.id = chat_type, chat_id
     update.effective_user.id, update.effective_user.username = OWNER, username
-    update.message.reply_text = AsyncMock()
+    update.message.from_user.id = OWNER
+    update.message.reply_text = AsyncMock(return_value=Mock(message_id=7))
     asyncio.run(command(update, ctx))
     markup = update.message.reply_text.call_args.kwargs["reply_markup"]
     return [b.callback_data for row in markup.inline_keyboard for b in row] if markup else []
@@ -67,7 +68,8 @@ def tap_save(ctx, chat_type="private", chat_id=OWNER, user_id=OWNER, username="a
     query.from_user.full_name = "Telegram\nName"
     query.message.chat.type, query.message.chat.id = chat_type, chat_id
     query.message.chat.title = title
-    query.message.reply_text = AsyncMock()
+    query.message.reply_text, query.message.message_id = AsyncMock(), 7
+    query.message.reply_to_message = None
     asyncio.run(handlers.save_id_callback(update, ctx))
     query.answer.assert_awaited_once_with()
     return [call.args[0] for call in query.message.reply_text.call_args_list]
@@ -159,6 +161,32 @@ def test_only_an_expiry_date_offers_the_button(sent, chat_type, chat_id):
 def test_no_button_when_email_is_not_configured(monkeypatch):
     monkeypatch.delenv("SMTP_PASSWORD", raising=False)
     assert handlers.SAVE_ID_CALLBACK not in ask_expiry(make_ctx(make_directory()))
+
+
+def tap_in_group(callback, ctx, user_id):
+    query = Mock(answer=AsyncMock())
+    query.from_user.id, query.from_user.username = user_id, "alice_fake"
+    query.message.chat.type, query.message.chat.id = "supergroup", GROUP
+    query.message.message_id, query.message.reply_to_message = 7, None
+    query.message.reply_text = AsyncMock(return_value=Mock(message_id=8))
+    asyncio.run(callback(Mock(callback_query=query), ctx))
+    return query
+
+
+def test_only_the_member_who_asked_can_tap_the_group_button(sent):
+    ctx = make_ctx(make_directory())
+    ask_expiry(ctx, "supergroup", GROUP)
+    query = tap_in_group(handlers.save_id_callback, ctx, STRANGER)
+    query.answer.assert_awaited_once_with(handlers.BUTTON_NOT_YOURS, show_alert=True)
+    query.message.reply_text.assert_not_called()
+    assert sent == []
+    assert tap_save(ctx, "supergroup", GROUP) == [handlers.SAVE_ID_SENT]
+
+
+def test_a_reply_to_the_my_expiry_button_belongs_to_the_member_who_tapped(sent):
+    ctx = make_ctx(make_directory())
+    tap_in_group(handlers.expiry_callback, ctx, OWNER)
+    assert ctx.application.bot_data["button_requesters"][(GROUP, 8)] == OWNER
 
 
 def test_unregistered_group_is_ignored(sent):

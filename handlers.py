@@ -46,7 +46,7 @@ log = logging.getLogger("mmdt_bot.handlers")
 # Sender ids that are not one person: GroupAnonymousBot (anonymous admin), the channel bot
 # (a channel posting as itself) and Telegram's service account (linked-channel posts).
 SHARED_SENDER_IDS = frozenset({1087968824, 136817688, 777000})
-REQUESTERS_KEPT = 5000  # newest group /start replies whose requester is remembered
+REQUESTERS_KEPT = 5000  # newest group replies whose requester is remembered
 
 SAVE_ID_WAIT = 24 * 60 * 60  # seconds; one request per Telegram ID in this time
 
@@ -327,7 +327,8 @@ async def _command(update: Update, context: ContextTypes.DEFAULT_TYPE, points: b
     if reply is not None:
         text, options = reply
         _log_lookup(points, text)
-        await message.reply_text(text, **options)
+        sent = await message.reply_text(text, **options)
+        _remember_requester(context, update.effective_chat, sent, message)
 
 
 async def expiry_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -361,10 +362,10 @@ def _remember_requester(context: ContextTypes.DEFAULT_TYPE, chat, sent, requeste
 
 
 def _is_other_members_button(context: ContextTypes.DEFAULT_TYPE, message, clicker) -> bool:
-    """True when a group button belongs to another member's /start.
+    """True when a group button belongs to another member's command.
 
     The requester id saved when the bot sent the buttons is used. If there is none (for
-    example after a restart), the sender of the replied-to /start is used instead. If no single
+    example after a restart), the sender of the replied-to command is used instead. If no single
     member can be identified, the button is not locked.
     """
     if message.chat.type == "private" or clicker is None:
@@ -401,7 +402,8 @@ async def _callback(update: Update, context: ContextTypes.DEFAULT_TYPE, points: 
     _log_lookup(points, text)
     if message.chat.type != "private":
         # Never edit the shared message in a group: reply to the button instead.
-        await message.reply_text(text, **options)
+        sent = await message.reply_text(text, **options)
+        _remember_requester(context, message.chat, sent, query)
         return
     try:
         await query.edit_message_text(text, **options)
@@ -421,6 +423,10 @@ async def save_id_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     """Email the tapper's own Telegram details to the admin team. Never writes the Sheet."""
     query = update.callback_query
     message, user = query.message, query.from_user
+    if (message is not None and message.is_accessible
+            and _is_other_members_button(context, message, user)):
+        await query.answer(BUTTON_NOT_YOURS, show_alert=True)
+        return
     await query.answer()
     if (message is None or not message.is_accessible
             or _chat_kind(context, message.chat) == "other"):
