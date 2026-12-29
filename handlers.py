@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import html
 import logging
+import time
 from collections import OrderedDict
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -46,6 +47,8 @@ log = logging.getLogger("mmdt_bot.handlers")
 # (a channel posting as itself) and Telegram's service account (linked-channel posts).
 SHARED_SENDER_IDS = frozenset({1087968824, 136817688, 777000})
 REQUESTERS_KEPT = 5000  # newest group /start replies whose requester is remembered
+
+SAVE_ID_WAIT = 24 * 60 * 60  # seconds; one request per Telegram ID in this time
 
 EXPIRY_CALLBACK = "expiry"
 POINTS_CALLBACK = "points"
@@ -81,6 +84,7 @@ BUTTON_NOT_YOURS = "ဒီခလုတ်က တခြားသူရဲ့ /sta
 TRY_LATER = "ကျွန်တော်နည်းနည်းအယ်ရာတက်နေလို့ ခနစောင့်ပြီးပြန်မေးပေးပါဗျာ။"
 SAVE_ID_BUTTON = "Save my Telegram ID"
 SAVE_ID_SENT = "Your request was emailed to the Admin Team. They will save your Telegram ID."
+SAVE_ID_PENDING = "Your request was already sent. You can ask again after 24 hours."
 SAVE_ID_REFUSED = "Your Telegram ID is already saved, or your username is not in the member list."
 # Plain text: Telegram turns the commands into tappable links by itself.
 HELP = (
@@ -244,9 +248,9 @@ def _chat_kind(context: ContextTypes.DEFAULT_TYPE, chat) -> str:
     return "other"
 
 
-async def _can_save_id(context: ContextTypes.DEFAULT_TYPE, user) -> bool:
+async def _can_save_id(context: ContextTypes.DEFAULT_TYPE, user, fresh: bool = False) -> bool:
     directory = context.application.bot_data["directory"]
-    return mail_client.configured() and await directory.can_save_id(user.username, user.id)
+    return mail_client.configured() and await directory.can_save_id(user.username, user.id, fresh)
 
 
 async def _lookup_reply(
@@ -421,13 +425,17 @@ async def save_id_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     if (message is None or not message.is_accessible
             or _chat_kind(context, message.chat) == "other"):
         return
-    requested = context.application.bot_data.setdefault("save_id_requests", set())
-    text = SAVE_ID_SENT
+    # Telegram ID -> time of its request. In memory, so a restart forgets it.
+    sent = context.application.bot_data.setdefault("save_id_requests", {})
     try:
-        if not await _can_save_id(context, user):
+        # The button may be old, so the Sheet is read again.
+        if not await _can_save_id(context, user, fresh=True):
             text = SAVE_ID_REFUSED
-        elif user.id not in requested:  # one email per member until the bot restarts
-            requested.add(user.id)
+        elif user.id in sent and time.monotonic() - sent[user.id] < SAVE_ID_WAIT:
+            text = SAVE_ID_PENDING
+        else:
+            sent[user.id] = time.monotonic()  # before sending, so a second tap sends nothing
+            text = SAVE_ID_SENT
             try:
                 await asyncio.to_thread(
                     mail_client.send,
@@ -437,7 +445,7 @@ async def save_id_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -
                     "member before saving this ID in the tele_id column.",
                 )
             except Exception:
-                requested.discard(user.id)
+                sent.pop(user.id, None)  # a failed send does not use up the daily request
                 raise
     except Exception as exc:
         log.error("save id request failed: %s", type(exc).__name__)

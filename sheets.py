@@ -112,9 +112,29 @@ def normalize_username(value: Any) -> str:
 
 
 def parse_id(value: Any) -> Optional[int]:
-    """tele_id cell: a positive whole number. Anything else counts as not saved."""
+    """tele_id cell: None if blank, 0 (nobody's ID) if it is not a positive whole number."""
+    if value is None or not str(value).strip():
+        return None
     s = _text(value).strip()
-    return int(s) if s.isdecimal() else None
+    return int(s) if s.isdecimal() else 0
+
+
+def _cell(rows: list[list[Any]], i: int) -> Any:
+    return rows[i][0] if i < len(rows) and rows[i] else ""
+
+
+def _row_keys(users: list[list[Any]], ids: list[list[Any]]) -> dict[int, str | int]:
+    """Row number -> who it answers: its saved Telegram ID, or else its username.
+
+    Rows that answer nobody are left out: an unreadable ID, or a username that has an ID on
+    another row.
+    """
+    rows = range(1, max(len(users), len(ids)))  # row 0 is the header
+    names = {i: normalize_username(_cell(users, i)) for i in rows}
+    saved = {i: parse_id(_cell(ids, i)) for i in rows}
+    locked = {names[i] for i in rows if saved[i] is not None}
+    keys = {i: ("" if names[i] in locked else names[i]) if saved[i] is None else saved[i] for i in rows}
+    return {i: key for i, key in keys.items() if key}
 
 
 def _normalize_header(cell: Any) -> str:
@@ -263,7 +283,7 @@ class SheetsClient:
 
         Returns key -> [(expiry date, points)] with one entry per row. The key is the saved
         Telegram ID (int) if the row has one, so its username alone no longer matches;
-        otherwise it is the username (str).
+        otherwise it is the username (str). See _row_keys.
 
         Any failure forgets the cached tab title and column positions, so a renamed tab
         or moved column is re-resolved by the next refresh instead of failing forever.
@@ -293,17 +313,11 @@ class SheetsClient:
         else:
             raise SourceUnavailable("columns moved during refresh")
 
-        def cell(rows: list[list[Any]], i: int) -> Any:
-            return rows[i][0] if i < len(rows) and rows[i] else ""
-
         snapshot: dict[str | int, list[tuple[Optional[date], Optional[float]]]] = {}
-        total = max(len(users), len(expiries), len(points))
-        for i in range(1, total):  # row 0 is the header
-            key = (parse_id(cell(ids[0], i)) if ids else None) or normalize_username(cell(users, i))
-            if key:
-                snapshot.setdefault(key, []).append(
-                    (parse_date(cell(expiries, i)), parse_points(cell(points, i)))
-                )
+        for i, key in _row_keys(users, *ids or [[]]).items():
+            snapshot.setdefault(key, []).append(
+                (parse_date(_cell(expiries, i)), parse_points(_cell(points, i)))
+            )
         if not snapshot:
             raise SourceUnavailable("sheet has no member rows")
         duration_ms = int((time.monotonic() - started) * 1000)
@@ -374,9 +388,16 @@ class MemberDirectory:
             self._snapshot, self._at = snap, self._clock()
             return snap
 
-    async def can_save_id(self, username: Optional[str], user_id: int) -> bool:
-        """True when the sender is listed by username only, with no saved Telegram ID."""
-        snap = await self._snapshot_now()
+    async def can_save_id(self, username: Optional[str], user_id: int, fresh: bool = False) -> bool:
+        """True when the sender is listed by username only, with no saved Telegram ID.
+
+        `fresh` reads the sheet now instead of using the cache, and fails if it cannot.
+        """
+        if fresh:
+            async with self._lock:
+                snap = await asyncio.to_thread(self._client.fetch)
+        else:
+            snap = await self._snapshot_now()
         return user_id not in snap and normalize_username(username) in snap
 
     async def _rows(
