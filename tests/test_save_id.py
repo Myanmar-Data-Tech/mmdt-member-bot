@@ -1,7 +1,9 @@
 """Telegram ID check and the "Save my Telegram ID" email. Fakes only."""
 import asyncio
+import html
 import json
 import logging
+import re
 import ssl
 import threading
 from datetime import date
@@ -116,7 +118,23 @@ def test_member_without_a_saved_id_can_email_it_once(sent, chat_type, chat_id):
     assert tap_save(ctx, chat_type, chat_id) == [handlers.SAVE_ID_SENT]
     assert tap_save(ctx, chat_type, chat_id) == [handlers.SAVE_ID_PENDING]
     assert len(sent) == 1
-    assert "Username: @alice_fake\nTelegram ID: 42\n" in sent[0][1]
+    subject, text, _page = sent[0]
+    place = "Private chat" if chat_type == "private" else "Group: Fake Group"
+    assert subject == "Save Telegram ID request: @alice_fake"
+    assert text.startswith("Save Telegram ID request\n\nTelegram ID: 42\nUsername: @alice_fake\n"
+                           f"Telegram name: Telegram Name\nSent from: {place}\nTime: ")
+    assert text.endswith(" (Bangkok)")
+
+
+def test_both_versions_have_the_same_rows_and_unsafe_text_adds_nothing():
+    evil = "<b>&\"x\"</b> မောင်\r\nBcc: thief@example.invalid\u2028<img src=x>"
+    user = Mock(id=42, username=evil, full_name=evil)
+    subject, text, page = mail_client.save_id_request(user, Mock(type="supergroup", title=None))
+    assert "\n" not in subject and "\r" not in subject and not re.search("(?m)^Bcc", text)
+    assert "<img" not in page and "<b>" not in page
+    cells = [html.unescape(c) for c in re.findall(r"<t[hd] [^>]*>(.*?)</t[hd]>", page)]
+    assert [f"{label}: {value}" for label, value in zip(cells[::2], cells[1::2])] == text.split("\n")[2:]
+    assert "Sent from: Group: (none)" in text
 
 
 @pytest.mark.parametrize("alice_id,username", [(OWNER, "alice_fake"), (STRANGER, "alice_fake"),
@@ -157,12 +175,14 @@ def test_mail_goes_to_the_admin_over_an_encrypted_connection(monkeypatch):
     smtp.return_value.__exit__ = Mock(return_value=False)
     monkeypatch.setattr(mail_client.smtplib, "SMTP_SSL", smtp)
     assert mail_client.configured()
-    mail_client.send("Subject", "Body")
+    mail_client.send("Subject", "Body", "<p>Body</p>")
     assert smtp.call_args.args == ("smtp.gmail.com", 465)
     tls = smtp.call_args.kwargs["context"]
     assert tls.verify_mode == ssl.CERT_REQUIRED and tls.check_hostname
     smtp.login.assert_called_once_with("bot@example.invalid", "fake")
-    assert smtp.send_message.call_args[0][0]["To"] == "admin@example.invalid"
+    message = smtp.send_message.call_args[0][0]
+    assert message["To"] == "admin@example.invalid"
+    assert [part.get_content_type() for part in message.iter_parts()] == ["text/plain", "text/html"]
 
 
 # --- the check at the tap, and the limits ----------------------------------------

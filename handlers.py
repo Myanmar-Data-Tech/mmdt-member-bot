@@ -418,7 +418,7 @@ async def points_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 
 
 async def save_id_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Email the tapper's own username and ID to the admin team. Never writes the Sheet."""
+    """Email the tapper's own Telegram details to the admin team. Never writes the Sheet."""
     query = update.callback_query
     message, user = query.message, query.from_user
     await query.answer()
@@ -438,12 +438,7 @@ async def save_id_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             text = SAVE_ID_SENT
             try:
                 await asyncio.to_thread(
-                    mail_client.send,
-                    "MMDT bot: save Telegram ID",
-                    f"Username: @{user.username}\nTelegram ID: {user.id}\n\n"
-                    "Only the username was checked, and usernames can be reused. Confirm with the "
-                    "member before saving this ID in the tele_id column.",
-                )
+                    mail_client.send, *mail_client.save_id_request(user, message.chat))
             except Exception:
                 sent.pop(user.id, None)  # a failed send does not use up the daily request
                 raise
