@@ -35,6 +35,7 @@ from telegram.ext import (
 )
 
 from config import DEFAULT_EVENTS_URL
+from events import Event, dummy_events, find_event, upcoming_events
 from sheets import (Ambiguous, Found, NoDate, NoPoints, NotRegistered, PointsFound,
                     PointsResult, Result, SourceUnavailable)
 
@@ -47,6 +48,8 @@ REQUESTERS_KEPT = 5000  # newest group /start replies whose requester is remembe
 
 EXPIRY_CALLBACK = "expiry"
 POINTS_CALLBACK = "points"
+EVENTS_LIST_CALLBACK = "events:list"
+EVENT_CALLBACK_PREFIX = "event:"
 
 # Reply texts. CANNOT_CONFIRM_POINTS (ambiguous rows) and NO_POINTS currently share wording.
 CANNOT_CONFIRM_POINTS = "Member Point ရှာမတွေ့ပါဘူးဗျာ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
@@ -81,6 +84,7 @@ HELP = (
     "🤖 MMDT Member Bot အသုံးပြုနည်း\n\n"
     "/expiry – Membership ကုန်ဆုံးမယ့်ရက် ကြည့်မယ်\n"
     "/points – ရရှိထားတဲ့ MMDT Points ကြည့်မယ်\n"
+    "/events – လာမယ့် Event တွေ ကြည့်မယ်\n"
     "/start – Bot ကို စတင်အသုံးပြုမယ်\n"
     "/help – အသုံးပြုနည်း ပြန်ကြည့်မယ်\n\n"
     "ℹ️ ကိုယ့် Telegram username နဲ့ ရှာပေးတာဖြစ်လို့ ကိုယ့်အချက်အလက်ကိုပဲ ကြည့်လို့ရပါတယ်ဗျာ။\n\n"
@@ -312,6 +316,84 @@ async def points_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     await _command(update, context, True)
 
 
+def _events_for(context: ContextTypes.DEFAULT_TYPE) -> tuple[Event, ...]:
+    events = context.application.bot_data.get("events")
+    return tuple(dummy_events() if events is None else events)
+
+
+def _event_list_text(events: tuple[Event, ...]) -> str:
+    if not events:
+        return "လောလောဆယ် လာမယ့် Event မရှိသေးပါဘူးဗျာ။"
+    return "📅 လာမယ့် Event များ (အနီးဆုံးကို အပေါ်ဆုံးမှာ ပြထားပါတယ်)"
+
+
+def _event_list_keyboard(events: tuple[Event, ...]) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton(
+            f"{event.starts_on:%d %b} · {event.title}"[:64],
+            callback_data=f"{EVENT_CALLBACK_PREFIX}{event.id}",
+        )]
+        for event in events
+    ])
+
+
+def _event_details(event: Event) -> str:
+    return (
+        f"📅 {event.title}\n\n"
+        f"🗓 Date: {event.starts_on:%d %B %Y}\n"
+        f"📍 Location: {event.location}\n\n"
+        f"{event.description}"
+    )
+
+
+def _event_detail_keyboard(event: Event) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("Register", url=event.registration_url)],
+        [InlineKeyboardButton("← Back to events", callback_data=EVENTS_LIST_CALLBACK)],
+    ])
+
+
+async def events_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    message = update.message
+    if message is None or _chat_kind(context, update.effective_chat) == "other":
+        return
+    events = upcoming_events(_events_for(context))
+    await message.reply_text(
+        _event_list_text(events),
+        reply_markup=_event_list_keyboard(events) if events else None,
+    )
+
+
+async def _events_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    message = query.message
+    if message is None or not message.is_accessible:
+        await query.answer()
+        return
+    if _chat_kind(context, message.chat) == "other":
+        await query.answer()
+        return
+
+    events = upcoming_events(_events_for(context))
+    if query.data == EVENTS_LIST_CALLBACK:
+        text = _event_list_text(events)
+        markup = _event_list_keyboard(events) if events else None
+    else:
+        event_id = query.data.removeprefix(EVENT_CALLBACK_PREFIX)
+        event = find_event(events, event_id)
+        if event is None:
+            await query.answer("ဒီ Event ကို ရှာမတွေ့ပါဘူးဗျာ။", show_alert=True)
+            return
+        text = _event_details(event)
+        markup = _event_detail_keyboard(event)
+
+    await query.answer()
+    if message.chat.type == "private":
+        await query.edit_message_text(text, reply_markup=markup)
+    else:
+        await message.reply_text(text, reply_markup=markup)
+
+
 def _member_id(message) -> Optional[int]:
     """Id of the one member who sent `message`, or None when it cannot be one person.
 
@@ -417,11 +499,15 @@ def register(application: Application) -> None:
     application.add_handler(CommandHandler("start", welcome, filters=chats))
     application.add_handler(CommandHandler("expiry", expiry_command, filters=chats))
     application.add_handler(CommandHandler("points", points_command, filters=chats))
+    application.add_handler(CommandHandler("events", events_command, filters=chats))
     application.add_handler(
         CallbackQueryHandler(expiry_callback, pattern=f"^{EXPIRY_CALLBACK}$")
     )
     application.add_handler(
         CallbackQueryHandler(points_callback, pattern=f"^{POINTS_CALLBACK}$")
+    )
+    application.add_handler(
+        CallbackQueryHandler(_events_callback, pattern=r"^(events:list|event:[a-z0-9_-]+)$")
     )
     application.add_handler(
         MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.PRIVATE, welcome)

@@ -4,12 +4,15 @@
 
 A Telegram bot for Myanmar Data Tech (MMDT) members. A member asks about their own membership in Telegram, and the answer comes from a Google Sheet kept by the admin team.
 
-Two actions, in a direct message or in a registered private group:
+Member actions, in a direct message or in a registered group:
 
 - **My expiry** (`/expiry`): shows the member's own membership expiry date and the days left, counted by the Myanmar date. In the last 30 days the reply also points to `/points`; after the expiry date it points to the admin team.
 - **My MMDT point** (`/points`): shows the member's balance and a progress bar toward the 20-point renewal goal. Below the goal, the reply suggests ways to earn the remaining points. The message ends with a link to MMDT Events. In a direct message, the My expiry and My MMDT point buttons stay available below the reply.
+- **Upcoming events** (`/events`): lists events nearest-first. Tap an event for its details and registration button.
 
 `/help` shows a short guide to the commands and when to contact the admin team. It works in the same chats, never reads the sheet, and anyone there can use it, even if they are not in the sheet.
+
+The `/events` flow currently uses temporary demo events in `events.py`; their registration links use the reserved `.invalid` domain and will not open. Replace this demo data with the real event source and registration URLs before using the feature for live events.
 
 For member data, the bot only ever replies with the asker's own `expired_date` or `mem_points`, never a name, email or status. A username that is not in the sheet gets a "not registered" message.
 
@@ -23,7 +26,7 @@ Telegram  --webhook-->  Starlette app (app.py) on Cloud Run  --read-only-->  Goo
 - The app reads the members sheet with Application Default Credentials and the `spreadsheets.readonly` scope (no key files). Results are cached for 60 s, and stale data is served for up to 15 min if the sheet is unreachable.
 - **Who may ask** is decided only by the sheet: the sender's Telegram username (case-insensitive, without `@`) must appear in the `tele_name` column. The bot does not check group membership and needs no admin rights in groups.
 - **Registered groups**: the bot answers in groups listed in `ALLOWED_GROUP_IDS` and leaves any group that is not listed.
-- **Group buttons**: the buttons on the group `/start` reply only work for the member who sent `/start`. Anyone else who taps them gets a private pop-up telling them to run `/start`, `/expiry` or `/points` themselves; nothing is looked up or posted in the group. Direct messages are not affected.
+- **Group member buttons**: the member buttons on the group `/start` reply only work for the member who sent `/start`. Anyone else who taps them gets a private pop-up telling them to run `/start`, `/expiry` or `/points` themselves; nothing is looked up or posted in the group. Event buttons show public event information and are not member-specific.
 - Accepted risk: a person who takes over a former member's `@username`, or who is still listed in the sheet after leaving the group, can still read that row's expiry date and points (those two values only). The admin team keeps the sheet correct.
 
 ### Sheet layout
