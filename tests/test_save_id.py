@@ -163,6 +163,36 @@ def test_no_button_when_email_is_not_configured(monkeypatch):
     assert handlers.SAVE_ID_CALLBACK not in ask_expiry(make_ctx(make_directory()))
 
 
+def test_turned_off_hides_the_button_and_stops_an_old_one(sent):
+    ctx = make_ctx(make_directory())
+    ctx.application.bot_data["save_id_enabled"] = False
+    assert handlers.SAVE_ID_CALLBACK not in ask_expiry(ctx)
+    assert tap_save(ctx) == [handlers.SAVE_ID_OFF] and sent == []
+
+
+@pytest.mark.parametrize("value,enabled", [(None, True), ("", True), ("on", True), (" OFF ", False)])
+def test_the_setting_is_read_from_the_environment(monkeypatch, value, enabled):
+    set_required_settings(monkeypatch, value)
+    app = Application.builder().token("1:fake").updater(None).build()
+    app_module.create_app(application=app, directory=make_directory())
+    assert app.bot_data["save_id_enabled"] is enabled
+
+
+def test_an_unclear_setting_stops_startup(monkeypatch):
+    set_required_settings(monkeypatch, "maybe")
+    with pytest.raises(RuntimeError, match="SAVE_ID_ENABLED"):
+        Settings.from_env()
+
+
+def set_required_settings(monkeypatch, save_id):
+    for name, value in (("TELEGRAM_BOT_TOKEN", "1:fake"), ("TELEGRAM_WEBHOOK_SECRET", "test-secret-0123456789"),
+                        ("SHEET_ID", "S"), ("SHEET_GID", "1"), ("ALLOWED_GROUP_IDS", "-1001")):
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("SAVE_ID_ENABLED", raising=False)
+    if save_id is not None:
+        monkeypatch.setenv("SAVE_ID_ENABLED", save_id)
+
+
 def tap_in_group(callback, ctx, user_id):
     query = Mock(answer=AsyncMock())
     query.from_user.id, query.from_user.username = user_id, "alice_fake"

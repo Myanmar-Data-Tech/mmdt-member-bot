@@ -85,6 +85,7 @@ TRY_LATER = "ကျွန်တော်နည်းနည်းအယ်ရာ�
 SAVE_ID_BUTTON = "Save my Telegram ID"
 SAVE_ID_SENT = "Your request was emailed to the Admin Team. They will save your Telegram ID."
 SAVE_ID_PENDING = "Your request was already sent. You can ask again after 24 hours."
+SAVE_ID_OFF = "Saving Telegram IDs is turned off right now."
 SAVE_ID_REFUSED = "Your Telegram ID is already saved, or your username is not in the member list."
 # Plain text: Telegram turns the commands into tappable links by itself.
 HELP = (
@@ -248,9 +249,13 @@ def _chat_kind(context: ContextTypes.DEFAULT_TYPE, chat) -> str:
     return "other"
 
 
+def _save_id_on(context: ContextTypes.DEFAULT_TYPE) -> bool:
+    return context.application.bot_data.get("save_id_enabled", True) and mail_client.configured()
+
+
 async def _can_save_id(context: ContextTypes.DEFAULT_TYPE, user, fresh: bool = False) -> bool:
     directory = context.application.bot_data["directory"]
-    return mail_client.configured() and await directory.can_save_id(user.username, user.id, fresh)
+    return _save_id_on(context) and await directory.can_save_id(user.username, user.id, fresh)
 
 
 async def _lookup_reply(
@@ -430,6 +435,9 @@ async def save_id_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     await query.answer()
     if (message is None or not message.is_accessible
             or _chat_kind(context, message.chat) == "other"):
+        return
+    if not _save_id_on(context):  # an old button, sent before it was turned off
+        await message.reply_text(SAVE_ID_OFF)
         return
     # Telegram ID -> time of its request. In memory, so a restart forgets it.
     sent = context.application.bot_data.setdefault("save_id_requests", {})

@@ -63,6 +63,7 @@ def create_app(
     application.bot_data["directory"] = directory
     application.bot_data["allowed_groups"] = frozenset(settings.allowed_group_ids)
     application.bot_data["events_url"] = settings.events_url
+    application.bot_data["save_id_enabled"] = settings.save_id_enabled
     handlers.register(application)
     recent = RecentIds()
     expected = settings.webhook_secret.encode()
