@@ -46,13 +46,14 @@ def make_ctx(directory):
     return ctx
 
 
-def ask_expiry(ctx, chat_type="private", chat_id=OWNER, username="alice_fake"):
-    """Send /expiry and return the callback data of the reply's buttons."""
+def ask_expiry(ctx, chat_type="private", chat_id=OWNER, username="alice_fake",
+               command=handlers.expiry_command):
+    """Send a command and return the callback data of the reply's buttons."""
     update = Mock()
     update.effective_chat.type, update.effective_chat.id = chat_type, chat_id
     update.effective_user.id, update.effective_user.username = OWNER, username
     update.message.reply_text = AsyncMock()
-    asyncio.run(handlers.expiry_command(update, ctx))
+    asyncio.run(command(update, ctx))
     markup = update.message.reply_text.call_args.kwargs["reply_markup"]
     return [b.callback_data for row in markup.inline_keyboard for b in row] if markup else []
 
@@ -144,6 +145,15 @@ def test_no_button_and_no_email_when_there_is_nothing_to_save(sent, alice_id, us
     assert handlers.SAVE_ID_CALLBACK not in ask_expiry(ctx, username=username)
     assert tap_save(ctx, username=username) == [handlers.SAVE_ID_REFUSED]
     assert sent == []
+
+
+@pytest.mark.parametrize("chat_type,chat_id", CHATS)
+def test_only_an_expiry_date_offers_the_button(sent, chat_type, chat_id):
+    ctx = make_ctx(make_directory())
+    for command in (handlers.welcome, handlers.help_command, handlers.points_command):
+        assert handlers.SAVE_ID_CALLBACK not in ask_expiry(ctx, chat_type, chat_id, command=command)
+    for username in ("carol_fake", "dupe_fake"):  # no date, and two rows with different dates
+        assert handlers.SAVE_ID_CALLBACK not in ask_expiry(ctx, chat_type, chat_id, username)
 
 
 def test_no_button_when_email_is_not_configured(monkeypatch):

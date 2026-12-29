@@ -266,10 +266,6 @@ async def _lookup_reply(
     options: dict = {"reply_markup": keyboard() if kind == "private" else None}
     directory = context.application.bot_data["directory"]
     try:
-        if await _can_save_id(context, user):
-            rows = options["reply_markup"].inline_keyboard if kind == "private" else ()
-            save = InlineKeyboardButton(SAVE_ID_BUTTON, callback_data=SAVE_ID_CALLBACK)
-            options["reply_markup"] = InlineKeyboardMarkup([*rows, [save]])
         if points:
             result = await directory.lookup_points(user.username, user.id)
             events_url = context.application.bot_data.get("events_url", DEFAULT_EVENTS_URL)
@@ -281,6 +277,10 @@ async def _lookup_reply(
                 )
             return text, options
         result = await directory.lookup(user.username, user.id)
+        if isinstance(result, Found) and await _can_save_id(context, user):
+            rows = options["reply_markup"].inline_keyboard if kind == "private" else ()
+            save = InlineKeyboardButton(SAVE_ID_BUTTON, callback_data=SAVE_ID_CALLBACK)
+            options["reply_markup"] = InlineKeyboardMarkup([*rows, [save]])
         return reply_for(result, buttons=kind == "private"), options
     except SourceUnavailable:
         return TRY_LATER, options
