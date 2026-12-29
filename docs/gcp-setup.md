@@ -204,6 +204,19 @@ The button stays hidden until these three settings are present. The bot always s
 
 To change the password later, add a secret version, set `SMTP_PASSWORD_VERSION` to it and redeploy. To turn the feature off, set `SAVE_ID_ENABLED` to `off` and redeploy. For local use, put the three settings in `.env`.
 
+### Sending limits and failures
+
+Google's numbers, checked on 30 Dec 2026; they can change without notice.
+
+| Sending account | Emails per day | When exceeded |
+|---|---|---|
+| Personal Gmail ([source](https://support.google.com/mail/answer/22839)) | 500 | Sending works again within 1 to 24 hours |
+| Google Workspace ([source](https://support.google.com/a/answer/166852)) | 2,000; 500 on a trial | No sending for up to 24 hours; Google may also suspend the account |
+
+- **The bot's own limit:** one request per Telegram ID in 24 hours. Only listed members with no saved ID can send one, so normal use should be a few emails a day. The bot keeps this in memory, so it resets when Cloud Run restarts it (after an idle shutdown or a new deploy). Google's daily limit always applies, because it belongs to the account; other mail sent from that account counts towards it too.
+- **App Passwords** ([source](https://support.google.com/accounts/answer/185833)) need 2-Step Verification, and the option can be missing on work, school or other managed accounts. Google revokes them when the account's password changes. Emails then fail until you create a new App Password and add it as a new secret version, as above.
+- **What the member sees:** if Gmail refuses the email or cannot be reached, the bot replies with its general "try again later" message (in Burmese). The failed try does not use up the daily request, so they can tap again. The log shows `save id request failed` with the error type. If Gmail accepts the email and it bounces later, the member still sees that it was sent, so check the sending account's inbox for bounces.
+
 ## Local check with fake data
 
 ```bash
