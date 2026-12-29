@@ -11,11 +11,11 @@ import handlers
 from config import Settings, parse_group_ids
 from handlers import NOT_REGISTERED, TRY_LATER
 from sheets import MemberDirectory, SheetsClient, SourceUnavailable
-from tests.fakes import GID, FakeSheetsSession
+from tests.fakes import ALICE_EXPIRY_TEXT, GID, FakeSheetsSession
 
 G1, G2, OTHER = -1001, -1002, -1999
 USER = 42
-DATE_TEXT = "Your membership expires on 30-Apr-2027."
+DATE_TEXT = ALICE_EXPIRY_TEXT
 
 
 class FakeBot:

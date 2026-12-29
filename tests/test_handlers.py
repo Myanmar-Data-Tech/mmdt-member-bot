@@ -10,7 +10,7 @@ from handlers import (CANNOT_CONFIRM, EXPIRY_CALLBACK, NOT_REGISTERED, TRY_LATER
                       expiry_callback, reply_for)
 from sheets import (Ambiguous, Found, MemberDirectory, NoDate, NotRegistered,
                     SheetsClient, SourceUnavailable)
-from tests.fakes import FAKE_PRIVATE_VALUES, GID, FakeSheetsSession
+from tests.fakes import ALICE_EXPIRY_TEXT, FAKE_PRIVATE_VALUES, GID, FakeSheetsSession
 
 
 def make_update(username="alice_fake", data=EXPIRY_CALLBACK, chat_type="private", message=True):
@@ -54,7 +54,7 @@ def sent_text(query):
 def test_reply_contains_only_the_date():
     update, query = make_update()
     run(update, fake_directory())
-    assert sent_text(query) == "Your membership expires on 30-Apr-2027."
+    assert sent_text(query) == ALICE_EXPIRY_TEXT
     text = sent_text(query)
     for private in FAKE_PRIVATE_VALUES + ["alice_fake", "active", "2026_04", "01-Nov-2025"]:
         assert private not in text
@@ -203,4 +203,4 @@ def test_slash_date_and_numeric_cells_end_to_end():
     assert sent_text(query) == CANNOT_CONFIRM            # ambiguous 10/11/2026 is not guessed
     update, query = make_update(username="serial_fake")
     run(update, fake_directory())
-    assert sent_text(query) == "Your membership expires on 30-Apr-2027."
+    assert sent_text(query) == ALICE_EXPIRY_TEXT
