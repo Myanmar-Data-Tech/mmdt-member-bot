@@ -141,7 +141,7 @@ export ALLOWED_GROUP_IDS=-1001234567890   # comma-separated chat ids of the regi
     | `SHEET_ID` / `SHEET_GID` | values above (Actions **variables**, not secrets; see "Switching to a new sheet") |
     | `ALLOWED_GROUP_IDS` | comma-separated ids of the registered private groups, e.g. `-1001234567890,-1009876543210` (required; the service will not start without it). Get an id by opening the group in web.telegram.org: `#-1234567890` in the URL means `-1001234567890`. Not secret. |
     | `EVENTS_URL` | Optional. An `https://` link shown under the My MMDT point reply; leave it unset to use the built-in default. It must not contain `@`. A value that is not `https://` stops the new revision from starting, so the deploy fails and the old revision keeps running. |
-    | `SAVE_ID_ENABLED` | Optional. `off` turns Save my Telegram ID off; on when unset. Any other value stops the new revision from starting. |
+    | `SAVE_ID_ENABLED` | Optional. `on` turns Save my Telegram ID on; off when unset. Any other value stops the new revision from starting. |
     | `SMTP_PASSWORD_VERSION` | Optional. Version of the `smtp-password` secret, e.g. `1`. Leave it unset until the secrets in "Email for Save my Telegram ID" exist, or the deploy fails. |
 
     After adding a group: add the bot to it as a normal member (**no admin rights needed**; the bot never asks Telegram who is in a group), update this variable, redeploy, and re-run `set_webhook.py set` (step 15's command) so `my_chat_member` updates are delivered. The bot leaves any group not in the list.
@@ -179,7 +179,7 @@ Until the sheet is shared, users get "Sorry, we cannot check right now. Please t
 
 ## Email for Save my Telegram ID (optional)
 
-The button stays hidden until these three settings are present. The bot always sends through `smtp.gmail.com`, port 465 with TLS.
+The button stays hidden until these three settings are present and `SAVE_ID_ENABLED` is `on`. The bot always sends through `smtp.gmail.com`, port 465 with TLS.
 
 | Setting | Value |
 |---|---|
@@ -200,9 +200,9 @@ The button stays hidden until these three settings are present. The bot always s
        --member="serviceAccount:$RUNTIME_SA_EMAIL" --role=roles/secretmanager.secretAccessor
    done
    ```
-4. Add an empty `tele_id` column to the sheet, set the Actions variable `SMTP_PASSWORD_VERSION` to `1`, and redeploy.
+4. Add an empty `tele_id` column to the sheet, set the Actions variables `SMTP_PASSWORD_VERSION` to `1` and `SAVE_ID_ENABLED` to `on`, and redeploy.
 
-To change the password later, add a secret version, set `SMTP_PASSWORD_VERSION` to it and redeploy. To turn the feature off, set `SAVE_ID_ENABLED` to `off` and redeploy. For local use, put the three settings in `.env`.
+To change the password later, add a secret version, set `SMTP_PASSWORD_VERSION` to it and redeploy. To turn the feature off, set `SAVE_ID_ENABLED` to `off` and redeploy. For local use, put the three settings and `SAVE_ID_ENABLED=on` in `.env`.
 
 ### Sending limits and failures
 

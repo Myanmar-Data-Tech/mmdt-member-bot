@@ -25,7 +25,7 @@ Telegram  --webhook-->  Starlette app (app.py) on Cloud Run  --read-only-->  Goo
 - **Registered groups**: the bot answers in groups listed in `ALLOWED_GROUP_IDS` and leaves any group that is not listed.
 - **Group buttons**: the buttons on the group `/start` reply only work for the member who sent `/start`. Anyone else who taps them gets a private pop-up telling them to run `/start`, `/expiry` or `/points` themselves; nothing is looked up or posted in the group. Direct messages are not affected.
 - **Logging**: logs are written to `stdout` as single-line JSON with Cloud Run's `severity` field (`INFO`, `WARNING`, `ERROR`) and never contain usernames, chat ids, dates, points or tokens.
-- **Save my Telegram ID**: when email is configured, a reply with an expiry date shows this button to members listed without a `tele_id`. At the tap the bot reads the sheet again, then emails their Telegram ID, username, Telegram name, where the request was sent from and the time to `REPORT_EMAIL`. Only the username was checked, so an admin confirms with the member through a known contact before filling in `tele_id`. In a group, only the member who asked can tap it. The bot never writes the sheet. Limit: one request per Telegram ID in 24 hours, kept in memory, so a restart resets it.
+- **Save my Telegram ID** (off by default): when `SAVE_ID_ENABLED` is `on` and email is configured, a reply with an expiry date shows this button to members listed without a `tele_id`. At the tap the bot reads the sheet again, then emails their Telegram ID, username, Telegram name, where the request was sent from and the time to `REPORT_EMAIL`. Only the username was checked, so an admin confirms with the member through a known contact before filling in `tele_id`. In a group, only the member who asked can tap it. The bot never writes the sheet. Limit: one request per Telegram ID in 24 hours, kept in memory, so a restart resets it.
 - Accepted risk, for rows without a `tele_id`: a person who takes over a former member's `@username`, or who is still listed in the sheet after leaving the group, can still read that row's expiry date and points (those two values only). The admin team keeps the sheet correct.
 
 ### Sheet layout
@@ -62,8 +62,8 @@ Environment variable names (see [.env.example](.env.example)):
 | `SHEET_GID` | `gid` of the members tab |
 | `ALLOWED_GROUP_IDS` | Comma-separated chat ids of registered groups, for example `-1001234567890,-1009876543210`. Required; a bad or empty value stops startup |
 | `EVENTS_URL` | Optional `https://` link shown under the My MMDT point reply. Defaults to the MMDT Events site when unset |
-| `SAVE_ID_ENABLED` | Optional. `off` hides Save my Telegram ID and stops older buttons. `on` when unset; any other value stops startup |
-| `SMTP_USER`, `SMTP_PASSWORD`, `REPORT_EMAIL` | Optional. Gmail address, its App Password (secret), and the admin address for Save my Telegram ID. The button is hidden unless all three are set. Setup: [docs/gcp-setup.md](docs/gcp-setup.md#email-for-save-my-telegram-id-optional) |
+| `SAVE_ID_ENABLED` | Optional. `on` shows Save my Telegram ID. `off` when unset, which also stops older buttons; any other value stops startup |
+| `SMTP_USER`, `SMTP_PASSWORD`, `REPORT_EMAIL` | Optional. Gmail address, its App Password (secret), and the admin address for Save my Telegram ID. The button is hidden unless all three are set and `SAVE_ID_ENABLED` is `on`. Setup: [docs/gcp-setup.md](docs/gcp-setup.md#email-for-save-my-telegram-id-optional) |
 
 `PORT` is set by Cloud Run. `scripts/set_webhook.py` registers, inspects or removes the webhook by hand; the app never does.
 

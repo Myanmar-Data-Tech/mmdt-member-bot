@@ -23,7 +23,7 @@ class Settings:
     stale_max: float = 900.0  # seconds a stale snapshot may be served if refresh fails
     max_body_bytes: int = 64 * 1024
     events_url: str = DEFAULT_EVENTS_URL  # link shown under the points reply
-    save_id_enabled: bool = True  # the button also needs the mail settings, see mail_client.py
+    save_id_enabled: bool = False  # the button also needs the mail settings, see mail_client.py
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -45,7 +45,7 @@ class Settings:
         events_url = os.environ.get("EVENTS_URL", "").strip() or DEFAULT_EVENTS_URL
         if not events_url.startswith("https://"):
             raise RuntimeError("EVENTS_URL must be an https:// link")
-        save_id = os.environ.get("SAVE_ID_ENABLED", "").strip().lower() or "on"
+        save_id = os.environ.get("SAVE_ID_ENABLED", "").strip().lower() or "off"
         if save_id not in ("on", "off"):
             raise RuntimeError("SAVE_ID_ENABLED must be on or off")
         return cls(

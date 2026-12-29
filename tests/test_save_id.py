@@ -42,7 +42,8 @@ def sent(monkeypatch):
 
 def make_ctx(directory):
     ctx = Mock()
-    ctx.application.bot_data = {"directory": directory, "allowed_groups": frozenset({GROUP})}
+    ctx.application.bot_data = {"directory": directory, "allowed_groups": frozenset({GROUP}),
+                                "save_id_enabled": True}
     return ctx
 
 
@@ -170,7 +171,7 @@ def test_turned_off_hides_the_button_and_stops_an_old_one(sent):
     assert tap_save(ctx) == [handlers.SAVE_ID_OFF] and sent == []
 
 
-@pytest.mark.parametrize("value,enabled", [(None, True), ("", True), ("on", True), (" OFF ", False)])
+@pytest.mark.parametrize("value,enabled", [(None, False), ("", False), (" ON ", True), ("off", False)])
 def test_the_setting_is_read_from_the_environment(monkeypatch, value, enabled):
     set_required_settings(monkeypatch, value)
     app = Application.builder().token("1:fake").updater(None).build()
@@ -336,7 +337,7 @@ def test_webhook_app_emails_one_request_without_holding_up_other_updates(sent, m
     monkeypatch.setattr(mail_client, "send", slow_send)
     telegram = FakeTelegram()
     application = Application.builder().token("1:fake").request(telegram).updater(None).build()
-    asgi = app_module.create_app(Settings("1:fake", "test-secret-0123456789", "S", GID),
+    asgi = app_module.create_app(Settings("1:fake", "test-secret-0123456789", "S", GID, save_id_enabled=True),
                                  application=application, directory=make_directory())
     chat = {"id": OWNER, "type": "private"}
     sender = {"id": OWNER, "is_bot": False, "first_name": "Fake", "username": "alice_fake"}

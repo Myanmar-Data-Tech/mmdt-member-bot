@@ -250,7 +250,7 @@ def _chat_kind(context: ContextTypes.DEFAULT_TYPE, chat) -> str:
 
 
 def _save_id_on(context: ContextTypes.DEFAULT_TYPE) -> bool:
-    return context.application.bot_data.get("save_id_enabled", True) and mail_client.configured()
+    return context.application.bot_data.get("save_id_enabled", False) and mail_client.configured()
 
 
 async def _can_save_id(context: ContextTypes.DEFAULT_TYPE, user, fresh: bool = False) -> bool:
