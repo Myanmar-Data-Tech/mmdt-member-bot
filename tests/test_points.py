@@ -9,8 +9,8 @@ from telegram import Chat, InaccessibleMessage, Update
 
 import handlers
 from handlers import (CANNOT_CONFIRM, CANNOT_CONFIRM_POINTS, EXPIRY_CALLBACK, NO_POINTS,
-                      NOT_REGISTERED, POINTS_CALLBACK, TRY_LATER, NO_USERNAME,
-                      points_reply_for)
+                      NO_USERNAME, NOT_REGISTERED, POINTS_CALLBACK, TRY_LATER,
+                      USERNAME_CHANGE_BUTTON_TEXT, points_reply_for)
 from sheets import (Ambiguous, Found, MemberDirectory, NoPoints, NotRegistered, PointsFound,
                     SheetsClient, SourceUnavailable)
 from tests.fakes import (ALICE_EXPIRY_TEXT, FAKE_PRIVATE_VALUES, GID, PAST_EXPIRY_TEXT,
@@ -24,10 +24,13 @@ def directory():
     return MemberDirectory(SheetsClient(FakeSheetsSession(), "S", GID, sleep=lambda s: None))
 
 
-def make_ctx(dir_=None):
+def make_ctx(dir_=None, username_change_url=""):
     ctx = Mock()
-    ctx.application.bot_data = {"directory": dir_ or directory(),
-                                "allowed_groups": frozenset({G1})}
+    ctx.application.bot_data = {
+        "directory": dir_ or directory(),
+        "allowed_groups": frozenset({G1}),
+        "username_change_url": username_change_url,
+    }
     return ctx
 
 
@@ -331,3 +334,41 @@ def test_points_unavailable_callback_logs_warning_not_answered(caplog):
     assert [(r.levelname, r.getMessage()) for r in caplog.records] == [
         ("WARNING", "points_lookup unavailable")
     ]
+
+
+@pytest.mark.parametrize("fn_kind", ["command", "button"])
+@pytest.mark.parametrize("chat_id,kind", [(USER, "private"), (G1, "supergroup")])
+def test_points_not_registered_shows_username_change_button_when_configured(fn_kind, chat_id, kind):
+    form_url = "https://docs.google.com/forms/d/e/test-form/viewform"
+    ctx = make_ctx(username_change_url=form_url)
+    if fn_kind == "command":
+        update = command_update(chat_id, kind, "nobody_here")
+        run(handlers.points_command(update, ctx))
+        sent = update.message.reply_text.call_args
+    else:
+        update = button_update(chat_id, kind, "nobody_here")
+        run(handlers.points_callback(update, ctx))
+        q = update.callback_query
+        sent = (q.edit_message_text if kind == "private" else q.message.reply_text).call_args
+    assert sent.args[0] == NOT_REGISTERED
+    button = sent.kwargs["reply_markup"].inline_keyboard[0][0]
+    assert button.text == USERNAME_CHANGE_BUTTON_TEXT
+    assert button.url == form_url
+    assert button.callback_data is None
+
+
+@pytest.mark.parametrize("fn_kind", ["command", "button"])
+@pytest.mark.parametrize("chat_id,kind", [(USER, "private"), (G1, "supergroup")])
+def test_points_not_registered_without_url_keeps_default_keyboard(fn_kind, chat_id, kind):
+    ctx = make_ctx(username_change_url="")
+    if fn_kind == "command":
+        update = command_update(chat_id, kind, "nobody_here")
+        run(handlers.points_command(update, ctx))
+        sent = update.message.reply_text.call_args
+    else:
+        update = button_update(chat_id, kind, "nobody_here")
+        run(handlers.points_callback(update, ctx))
+        q = update.callback_query
+        sent = (q.edit_message_text if kind == "private" else q.message.reply_text).call_args
+    assert sent.args[0] == NOT_REGISTERED
+    assert sent.kwargs["reply_markup"] == (handlers.keyboard() if kind == "private" else None)

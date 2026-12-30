@@ -55,8 +55,8 @@ NO_POINTS = "Member Point ရှာမတွေ့ပါဘူးဗျာ။ Ad
 WELCOME = "MMDT Member Bot လေးကနေကြိုဆိုပါတယ်။ နေကောင်းကျန်းမာရဲ့လားဗျာ။"
 NOT_REGISTERED = (
     "သင့် Telegram Account နဲ့ Membership ရှာလို့မတွေ့ပါဘူးဗျာ။ "
-    "Username ပြောင်းထားတာဆိုရင် Request တင်ပေးပါဗျာ။\n\n"
-    "Admin Team: mmdt@istarvz.com"
+    "Username ပြောင်းထားတာဆိုရင် Request တင်ပေးပါဗျာ။ "
+    "Request တင်ပြီးသားဖြစ်ပေမယ့် စစ်လို့မရသေးရင် Admin Team ကို ဆက်သွယ်ပေးပါဗျာ။"
 )
 NO_USERNAME = (
     "သင့် Telegram Account မှာ Username မသတ်မှတ်ရသေးပါဘူးဗျာ။ "
@@ -84,7 +84,6 @@ FACILITATOR_POINTS = 5
 REWARD_NOTE = "💡 ရရှိနိုင်တဲ့ ပွိုင့်တွေက Event အလိုက် ကွာခြားနိုင်ပါတယ်။"
 EVENTS_LINK_TEXT = "📅 MMDT Events တွေ ကြည့်မယ်"
 USERNAME_CHANGE_BUTTON_TEXT = "📝 Username ပြောင်းရန် Request တင်မယ်"
-USERNAME_GUIDE_URL = "https://www.canva.com/design/DAHGDg78K-U/nMbeqP-7DGBaNYWhQFDeEw/view?utm_content=DAHGDg78K-U&utm_campaign=designshare&utm_medium=link&utm_source=viewer"
 USERNAME_GUIDE_BUTTON_TEXT = "📘 Telegram Username သတ်မှတ်နည်း"
 # Private pop-up for a member who taps a button on another member's group /start reply.
 BUTTON_NOT_YOURS = "ဒီခလုတ်က တခြားသူရဲ့ /start အတွက်ပါဗျာ။ ကိုယ်တိုင်စစ်ချင်ရင် /start (သို့) /expiry, /points ကိုရိုက်ပေးပါဗျာ။"
@@ -110,6 +109,7 @@ def keyboard() -> InlineKeyboardMarkup:
         InlineKeyboardButton("⭐ My MMDT point", callback_data=POINTS_CALLBACK),
     ]])
 
+
 def username_change_keyboard(url: str) -> Optional[InlineKeyboardMarkup]:
     """Single external-link button to the username-change form, or None if unconfigured."""
     if not url:
@@ -118,11 +118,15 @@ def username_change_keyboard(url: str) -> Optional[InlineKeyboardMarkup]:
         InlineKeyboardButton(USERNAME_CHANGE_BUTTON_TEXT, url=url),
     ]])
 
-def username_guide_keyboard(url: str = USERNAME_GUIDE_URL) -> InlineKeyboardMarkup:
-    """Single external-link button to the Canva guide for setting a Telegram username."""
+
+def username_guide_keyboard(url: str) -> Optional[InlineKeyboardMarkup]:
+    """Single external-link button to the guide for setting a Telegram username."""
+    if not url:
+        return None
     return InlineKeyboardMarkup([[
         InlineKeyboardButton(USERNAME_GUIDE_BUTTON_TEXT, url=url),
     ]])
+
 
 def myanmar_today(now: Optional[datetime] = None) -> date:
     """Today's date in Myanmar; the server clock runs on UTC, 6.5 hours behind."""
@@ -267,7 +271,11 @@ def _chat_kind(context: ContextTypes.DEFAULT_TYPE, chat) -> str:
 
 
 async def _lookup_reply(
-    context: ContextTypes.DEFAULT_TYPE, chat, user, points: bool) -> tuple[str, dict] | None:
+    context: ContextTypes.DEFAULT_TYPE,
+    chat,
+    user,
+    points: bool,
+) -> tuple[str, dict] | None:
     """Choose the same text and Telegram options for a command or a button tap.
 
     Returns None when the bot must stay silent (unregistered group or no sender).
@@ -277,7 +285,9 @@ async def _lookup_reply(
         return None
     options: dict = {"reply_markup": keyboard() if kind == "private" else None}
     if not user.username:
-        options["reply_markup"] = username_guide_keyboard()
+        guide_url = context.application.bot_data.get("username_guide_url", "")
+        if guide_url:
+            options["reply_markup"] = username_guide_keyboard(guide_url)
         return NO_USERNAME, options
     directory = context.application.bot_data["directory"]
     try:

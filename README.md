@@ -62,6 +62,7 @@ Environment variable names (see [.env.example](.env.example)):
 | `ALLOWED_GROUP_IDS` | Comma-separated chat ids of registered groups, for example `-1001234567890,-1009876543210`. Required; a bad or empty value stops startup |
 | `EVENTS_URL` | Optional `https://` link shown under the My MMDT point reply. Defaults to the MMDT Events site when unset |
 | `USERNAME_CHANGE_URL` | Optional `https://` link to the Google Form shown as a button when a Telegram username is not found in the sheet. Omitted when unset |
+| `USERNAME_GUIDE_URL` | Optional `https://` link to the guide shown as a button when a user has not set a Telegram username. Omitted when unset |
 
 `PORT` is set by Cloud Run. `scripts/set_webhook.py` registers, inspects or removes the webhook by hand; the app never does.
 

@@ -35,6 +35,7 @@ jobs:
       ALLOWED_GROUP_IDS: ${{ vars.ALLOWED_GROUP_IDS }}
       EVENTS_URL: ${{ vars.EVENTS_URL }}
       USERNAME_CHANGE_URL: ${{ vars.USERNAME_CHANGE_URL }}
+      USERNAME_GUIDE_URL: ${{ vars.USERNAME_GUIDE_URL }}
       TOKEN_SECRET_VERSION: ${{ vars.TOKEN_SECRET_VERSION || '1' }}
       WEBHOOK_SECRET_VERSION: ${{ vars.WEBHOOK_SECRET_VERSION || '1' }}
     steps:
@@ -75,6 +76,9 @@ jobs:
           fi
           if [ -n "${USERNAME_CHANGE_URL// }" ]; then
             ENV_VARS="${ENV_VARS}@USERNAME_CHANGE_URL=${USERNAME_CHANGE_URL}"
+          fi
+          if [ -n "${USERNAME_GUIDE_URL// }" ]; then
+            ENV_VARS="${ENV_VARS}@USERNAME_GUIDE_URL=${USERNAME_GUIDE_URL}"
           fi
           gcloud run deploy "$SERVICE" \
             --project "$PROJECT_ID" --region "$REGION" \

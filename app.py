@@ -64,6 +64,7 @@ def create_app(
     application.bot_data["allowed_groups"] = frozenset(settings.allowed_group_ids)
     application.bot_data["events_url"] = settings.events_url
     application.bot_data["username_change_url"] = settings.username_change_url
+    application.bot_data["username_guide_url"] = settings.username_guide_url
     handlers.register(application)
     recent = RecentIds()
     expected = settings.webhook_secret.encode()
