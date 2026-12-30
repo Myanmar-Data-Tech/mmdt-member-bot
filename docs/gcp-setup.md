@@ -6,16 +6,16 @@ What this deploys: one Cloud Run service (webhook), one runtime service account 
 
 Sharing the file to the service account as Viewer exposes **every tab and column** (names, emails, status) to anything that runs as that account. The bot's code mitigates this but cannot remove it:
 
-- it requests only the header row and the `tele_name`, `expired_date` and `mem_points` columns, found by header name, for the one tab (resolved from the gid);
-- it keeps only username → (date, points) in memory and never returns or logs other columns, usernames, dates or points.
+- it requests only the header row and the `tele_name`, `expired_date`, `mem_points` and optional `tele_id` columns, found by header name, for the one tab (resolved from the gid);
+- it keeps only Telegram ID or username → (date, points) in memory and never returns or logs other columns, usernames, dates or points.
 
-The expected header row is `id | full_name | email | cohort_id | tele_name | country | first_joined_date | latest_renew_date | expired_date | status | mem_points` (order is free; names must match, each exactly once).
+The expected header row is `id | full_name | email | cohort_id | tele_name | country | first_joined_date | latest_renew_date | expired_date | status | mem_points` (order is free; names must match, each exactly once). An optional `tele_id` column, at most once, holds each member's numeric Telegram ID.
 
 Anyone who can push to `main` can change that code or read the secrets, so treat write access to this repo as access to the member data. The safer alternative (a separate bot-only sheet fed by `IMPORTRANGE`) was declined for this release; it is a small change later.
 
 ## Accepted risk: access is by username in the Sheet
 
-Who may ask is decided only by the sender's Telegram username in the `tele_name` column, not by group membership (so the bot needs no admin rights). Therefore a person who takes over a former member's @username, or a person still listed in the Sheet who has left the group, can still read that row's expiry date and points (those two values only, never a name, email or status). The admin team keeps the Sheet correct.
+Who may ask is decided only by the sender's Telegram username in the `tele_name` column, not by group membership (so the bot needs no admin rights). A row with a `tele_id` answers only that Telegram account. For rows without one, a person who takes over a former member's @username, or a person still listed in the Sheet who has left the group, can still read that row's expiry date and points (those two values only, never a name, email or status). The admin team keeps the Sheet correct.
 
 ## Values used below
 
@@ -161,7 +161,7 @@ export ALLOWED_GROUP_IDS=-1001234567890   # comma-separated chat ids of the regi
     TELEGRAM_WEBHOOK_SECRET="$(gcloud secrets versions access latest --secret=telegram-webhook-secret)" \
       python scripts/set_webhook.py set "$URL/telegram"
     ```
-    The script prints no secrets: `url set: True`, pending updates, last error. Pending updates drain within seconds (Telegram holds them up to 24 h; none are dropped). Then smoke test with your own account: `/start`, tap **My expiry** and **My MMDT point** (and `/expiry` and `/points` in a registered group: no admin rights are needed, and a listed user gets the answer as a reply); a username not in the Sheet, or an account without a Telegram username, gets the "not registered" message, in a group and in DM; `curl -i -X POST "$URL/telegram"` returns 403.
+    The script prints no secrets: `url set: True`, pending updates, last error. Pending updates drain within seconds (Telegram holds them up to 24 h; none are dropped). Then smoke test with your own account: `/start`, tap **My expiry** and **My MMDT point** (and `/expiry` and `/points` in a registered group: no admin rights are needed, and a listed user gets the answer as a reply); an account whose username and ID are not in the Sheet gets the "not registered" message, in a group and in DM; `curl -i -X POST "$URL/telegram"` returns 403.
 
 16. **Bad revision?** Send traffic back to the previous one: `gcloud run services update-traffic "$SERVICE" --region "$REGION" --to-revisions=PREVIOUS_REVISION=100`.
 

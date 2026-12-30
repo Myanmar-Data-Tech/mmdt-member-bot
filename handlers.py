@@ -4,9 +4,9 @@ command or a button. Replies contain only the asker's own date or points.
 direct message gets the same guide.
 
 Safety choices:
-- The username used for the lookup always comes from the Telegram sender
+- The username and ID used for the lookup always come from the Telegram sender
   (`query.from_user`), never from callback data. The callback data is a constant.
-- Who may ask is decided by the Sheet (the sender's username in `tele_name`), not by
+- Who may ask is decided by the Sheet (the sender's `tele_id` or `tele_name`), not by
   Telegram group membership, so the bot needs no admin rights. Groups not in
   ALLOWED_GROUP_IDS are ignored and left (a plain id lookup, no Telegram call).
 - Nothing about users (names, dates, ids) is logged.
@@ -252,12 +252,10 @@ async def _lookup_reply(
     if kind == "other" or user is None:
         return None
     options: dict = {"reply_markup": keyboard() if kind == "private" else None}
-    if not user.username:
-        return NOT_REGISTERED, options
     directory = context.application.bot_data["directory"]
     try:
         if points:
-            result = await directory.lookup_points(user.username)
+            result = await directory.lookup_points(user.username, user.id)
             events_url = context.application.bot_data.get("events_url", DEFAULT_EVENTS_URL)
             text = points_reply_for(result, events_url)
             if isinstance(result, PointsFound):
@@ -266,7 +264,7 @@ async def _lookup_reply(
                     link_preview_options=LinkPreviewOptions(is_disabled=True),
                 )
             return text, options
-        result = await directory.lookup(user.username)
+        result = await directory.lookup(user.username, user.id)
         return reply_for(result, buttons=kind == "private"), options
     except SourceUnavailable:
         return TRY_LATER, options

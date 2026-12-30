@@ -2,9 +2,9 @@
 
 Exposure note: the sheet is the master members sheet, so a Viewer share exposes every
 column. This module therefore (a) requests only the header row and the `tele_name`,
-`expired_date` and `mem_points` columns, found by header name, (b) keeps only
-username -> (date, points) in memory, and (c) never logs usernames, dates, points or
-response bodies.
+`expired_date`, `mem_points` and optional `tele_id` columns, found by header name, (b) keeps
+only Telegram ID or username -> (date, points) in memory, and (c) never logs usernames,
+ids, dates, points or response bodies.
 """
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ API = "https://sheets.googleapis.com/v4/spreadsheets"
 COL_USER = "tele_name"
 COL_EXPIRY = "expired_date"
 COL_POINTS = "mem_points"
+COL_ID = "tele_id"  # optional
 _WANTED = (COL_USER, COL_EXPIRY, COL_POINTS)
 _RETRY_STATUS = {429, 500, 502, 503, 504}
 
@@ -110,6 +111,32 @@ def normalize_username(value: Any) -> str:
     return s.casefold()
 
 
+def parse_id(value: Any) -> Optional[int]:
+    """tele_id cell: None if blank, 0 (nobody's ID) if it is not a positive whole number."""
+    if value is None or not str(value).strip():
+        return None
+    s = _text(value).strip()
+    return int(s) if s.isdecimal() else 0
+
+
+def _cell(rows: list[list[Any]], i: int) -> Any:
+    return rows[i][0] if i < len(rows) and rows[i] else ""
+
+
+def _row_keys(users: list[list[Any]], ids: list[list[Any]]) -> dict[int, str | int]:
+    """Row number -> who it answers: its saved Telegram ID, or else its username.
+
+    Rows that answer nobody are left out: an unreadable ID, or a username that has an ID on
+    another row.
+    """
+    rows = range(1, max(len(users), len(ids)))  # row 0 is the header
+    names = {i: normalize_username(_cell(users, i)) for i in rows}
+    saved = {i: parse_id(_cell(ids, i)) for i in rows}
+    locked = {names[i] for i in rows if saved[i] is not None}
+    keys = {i: ("" if names[i] in locked else names[i]) if saved[i] is None else saved[i] for i in rows}
+    return {i: key for i, key in keys.items() if key}
+
+
 def _normalize_header(cell: Any) -> str:
     return "_".join(_text(cell).strip().lower().split())
 
@@ -183,7 +210,7 @@ class SheetsClient:
         self._timeout = timeout
         self._sleep = sleep
         self._title: Optional[str] = None
-        self._cols: Optional[tuple[int, int, int]] = None
+        self._cols: Optional[tuple[int, ...]] = None
 
     # -- HTTP -------------------------------------------------------------
     def _get(self, url: str, params) -> dict:
@@ -234,25 +261,29 @@ class SheetsClient:
         raise SourceUnavailable("tab with the configured gid not found")
 
     @staticmethod
-    def _find_columns(header_row: list[Any]) -> tuple[int, int, int]:
+    def _find_columns(header_row: list[Any]) -> tuple[int, ...]:
         names = [_normalize_header(c) for c in header_row]
         found = {}
         missing = []
-        for wanted in _WANTED:
+        for wanted in (*_WANTED, COL_ID):
             hits = [i for i, n in enumerate(names) if n == wanted]
+            if wanted == COL_ID and not hits:
+                continue
             if len(hits) != 1:
                 missing.append(wanted)  # missing or duplicated; only our own names logged
             else:
                 found[wanted] = hits[0]
         if missing:
             raise HeaderError("header problem for: " + ", ".join(missing))
-        return found[COL_USER], found[COL_EXPIRY], found[COL_POINTS]
+        return tuple(found.values())  # same order as the loop; tele_id last, if present
 
     # -- snapshot ----------------------------------------------------------
-    def fetch(self) -> dict[str, list[tuple[Optional[date], Optional[float]]]]:
-        """One batchGet: header row + the three needed columns.
+    def fetch(self) -> dict[str | int, list[tuple[Optional[date], Optional[float]]]]:
+        """One batchGet: header row + the needed columns.
 
-        Returns username -> [(expiry date, points)] with one entry per row.
+        Returns key -> [(expiry date, points)] with one entry per row. The key is the saved
+        Telegram ID (int) if the row has one, so its username alone no longer matches;
+        otherwise it is the username (str). See _row_keys.
 
         Any failure forgets the cached tab title and column positions, so a renamed tab
         or moved column is re-resolved by the next refresh instead of failing forever.
@@ -264,7 +295,7 @@ class SheetsClient:
             self._cols = None
             raise
 
-    def _fetch(self) -> dict[str, list[tuple[Optional[date], Optional[float]]]]:
+    def _fetch(self) -> dict[str | int, list[tuple[Optional[date], Optional[float]]]]:
         started = time.monotonic()
         title = self._resolve_title()
         q = _quote_title(title)
@@ -272,7 +303,7 @@ class SheetsClient:
             header = self._batch_get([f"{q}!1:1"])[0]
             self._cols = self._find_columns(header[0] if header else [])
         for _ in range(2):
-            header, users, expiries, points = self._batch_get(
+            header, users, expiries, points, *ids = self._batch_get(
                 [f"{q}!1:1"] + [f"{q}!{column_letter(c)}:{column_letter(c)}" for c in self._cols]
             )
             now_cols = self._find_columns(header[0] if header else [])
@@ -282,17 +313,11 @@ class SheetsClient:
         else:
             raise SourceUnavailable("columns moved during refresh")
 
-        def cell(rows: list[list[Any]], i: int) -> Any:
-            return rows[i][0] if i < len(rows) and rows[i] else ""
-
-        snapshot: dict[str, list[tuple[Optional[date], Optional[float]]]] = {}
-        total = max(len(users), len(expiries), len(points))
-        for i in range(1, total):  # row 0 is the header
-            key = normalize_username(cell(users, i))
-            if key:
-                snapshot.setdefault(key, []).append(
-                    (parse_date(cell(expiries, i)), parse_points(cell(points, i)))
-                )
+        snapshot: dict[str | int, list[tuple[Optional[date], Optional[float]]]] = {}
+        for i, key in _row_keys(users, *ids or [[]]).items():
+            snapshot.setdefault(key, []).append(
+                (parse_date(_cell(expiries, i)), parse_points(_cell(points, i)))
+            )
         if not snapshot:
             raise SourceUnavailable("sheet has no member rows")
         duration_ms = int((time.monotonic() - started) * 1000)
@@ -363,16 +388,19 @@ class MemberDirectory:
             self._snapshot, self._at = snap, self._clock()
             return snap
 
-    async def _rows(self, username: Optional[str], field: int) -> Optional[list]:
+    async def _rows(
+        self, username: Optional[str], user_id: Optional[int], field: int
+    ) -> Optional[list]:
         """The sender's values for one field (0 = date, 1 = points); None if not listed."""
         key = normalize_username(username)
-        if not key:
+        if not key and user_id is None:
             return None
-        rows = (await self._snapshot_now()).get(key)
+        snap = await self._snapshot_now()
+        rows = snap.get(user_id) or snap.get(key)
         return [r[field] for r in rows] if rows else None
 
-    async def lookup(self, username: Optional[str]) -> Result:
-        values = await self._rows(username, 0)
+    async def lookup(self, username: Optional[str], user_id: Optional[int] = None) -> Result:
+        values = await self._rows(username, user_id, 0)
         if values is None:
             return NotRegistered()
         if len(set(values)) > 1:
@@ -380,8 +408,10 @@ class MemberDirectory:
             return Ambiguous()
         return NoDate() if values[0] is None else Found(values[0])
 
-    async def lookup_points(self, username: Optional[str]) -> PointsResult:
-        values = await self._rows(username, 1)
+    async def lookup_points(
+        self, username: Optional[str], user_id: Optional[int] = None
+    ) -> PointsResult:
+        values = await self._rows(username, user_id, 1)
         if values is None:
             return NotRegistered()
         if len(set(values)) > 1:

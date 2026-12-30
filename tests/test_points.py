@@ -130,20 +130,17 @@ def test_expiry_button_and_command_still_work_in_group_and_dm():
 
 @pytest.mark.parametrize("fn_kind", ["command", "button"])
 @pytest.mark.parametrize("chat_id,kind", [(USER, "private"), (G1, "supergroup")])
-def test_points_without_username_is_not_registered_and_never_looked_up(fn_kind, chat_id, kind):
-    d = Mock()
-    d.lookup_points = AsyncMock()
+def test_points_without_username_is_not_registered(fn_kind, chat_id, kind):
     if fn_kind == "command":
         update = command_update(chat_id, kind, None)
-        run(handlers.points_command(update, make_ctx(d)))
+        run(handlers.points_command(update, make_ctx()))
         assert asked(update) == NOT_REGISTERED
     else:
         update = button_update(chat_id, kind, None)
-        run(handlers.points_callback(update, make_ctx(d)))
+        run(handlers.points_callback(update, make_ctx()))
         q = update.callback_query
         sent = q.edit_message_text if kind == "private" else q.message.reply_text
         assert sent.call_args[0][0] == NOT_REGISTERED
-    d.lookup_points.assert_not_called()
 
 
 @pytest.mark.parametrize("chat_id,kind", [(USER, "private"), (G1, "supergroup")])
@@ -233,7 +230,7 @@ def test_goal_reached_in_dm_keeps_member_buttons_and_events_link(balance):
     dm = button_update(USER, "private", "alice_fake")
     run(handlers.points_callback(dm, make_ctx(d)))
     assert_points_response(dm.callback_query.edit_message_text.call_args, balance, private=True)
-    d.lookup_points.assert_awaited_once_with("alice_fake")
+    d.lookup_points.assert_awaited_once_with("alice_fake", USER)
     d.lookup.assert_not_called()
 
 

@@ -68,10 +68,8 @@ def test_not_registered_reply_text():
 
 def test_user_without_telegram_username_gets_not_registered():
     update, query = make_update(username=None)
-    directory = Mock()
-    run(update, directory)
+    run(update, fake_directory())
     assert sent_text(query) == NOT_REGISTERED
-    directory.lookup.assert_not_called()
 
 
 def test_sheet_problem_says_try_later_not_not_registered():
