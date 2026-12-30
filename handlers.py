@@ -1,7 +1,8 @@
 """Telegram handlers. Two actions: "My expiry" (/expiry) and "My MMDT point" (/points), each as a
-command or a button. Replies contain only the asker's own date and/or points.
+command or a button. Replies contain only the asker's own date or points.
+/help is a fixed guide to the commands and never reads the Sheet. An unknown command in a
+direct message gets the same guide.
 /status shows both in one reply, in a direct message only.
-/help is a fixed guide to the commands and never reads the Sheet.
 
 Safety choices:
 - The username used for the lookup always comes from the Telegram sender
@@ -11,6 +12,7 @@ Safety choices:
   ALLOWED_GROUP_IDS are ignored and left (a plain id lookup, no Telegram call).
 - Nothing about users (names, dates, ids) is logged.
 """
+
 from __future__ import annotations
 
 import html
@@ -21,7 +23,12 @@ from decimal import Decimal
 from math import ceil
 from typing import Optional
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions, Update
+from telegram import (
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    LinkPreviewOptions,
+    Update,
+)
 from telegram.constants import ParseMode
 from telegram.error import BadRequest
 from telegram.ext import (
@@ -36,8 +43,17 @@ from telegram.ext import (
 )
 
 from config import DEFAULT_EVENTS_URL
-from sheets import (Ambiguous, Found, NoDate, NoPoints, NotRegistered, PointsFound,
-                    PointsResult, Result, SourceUnavailable)
+from sheets import (
+    Ambiguous,
+    Found,
+    NoDate,
+    NoPoints,
+    NotRegistered,
+    PointsFound,
+    PointsResult,
+    Result,
+    SourceUnavailable,
+)
 
 log = logging.getLogger("mmdt_bot.handlers")
 
@@ -66,7 +82,9 @@ RENEW_WITH_BUTTON_OR_POINTS = (  # direct messages: buttons under the reply
     "⭐ My MMDT point ခလုတ်ကို နှိပ်ပြီးဖြစ်စေ သက်တမ်းတိုးဖို့ လိုအပ်တဲ့ ပွိုင့်ကို ကြည့်နိုင်ပါတယ်ဗျာ။"
 )
 RENEW_WITH_ADMIN = "သက်တမ်းတိုးချင်ရင် Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
-ENDING_SOON_DAYS = 30  # from this many days left, /expiry points to /points and /status warns
+ENDING_SOON_DAYS = (
+    30  # from this many days left, /expiry points to /points and /status warns
+)
 MYANMAR_TIME = timezone(timedelta(hours=6, minutes=30))  # no daylight saving
 # Points rules: balance needed for renewal, and what each kind of event is worth.
 POINTS_GOAL = 20
@@ -91,14 +109,20 @@ HELP = (
     "ℹ️ ကိုယ့် Telegram username နဲ့ ရှာပေးတာဖြစ်လို့ ကိုယ့်အချက်အလက်ကိုပဲ ကြည့်လို့ရပါတယ်ဗျာ။\n\n"
     "❓ ရှာမတွေ့ရင် (သို့) username ပြောင်းထားရင် Admin Team ကို ဆက်သွယ်ပေးပါဗျာ။"
 )
+# Shown above HELP in a direct message; what the member typed is never repeated back.
+UNKNOWN_COMMAND = "🤔 ဒီ command ကို ကျွန်တော် မသိသေးပါဘူးဗျာ။ အောက်က command တွေကို သုံးကြည့်ပေးပါဗျာ။"
 
 
 def keyboard() -> InlineKeyboardMarkup:
     """The two member buttons; callback data is constant and carries no user data."""
-    return InlineKeyboardMarkup([[
-        InlineKeyboardButton("📅 My expiry", callback_data=EXPIRY_CALLBACK),
-        InlineKeyboardButton("⭐ My MMDT point", callback_data=POINTS_CALLBACK),
-    ]])
+    return InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton("📅 My expiry", callback_data=EXPIRY_CALLBACK),
+                InlineKeyboardButton("⭐ My MMDT point", callback_data=POINTS_CALLBACK),
+            ]
+        ]
+    )
 
 
 def myanmar_today(now: Optional[datetime] = None) -> date:
@@ -126,7 +150,9 @@ def _expiry_status(expires: date, today: date, buttons: bool) -> str:
     )
 
 
-def reply_for(result: Result, today: Optional[date] = None, buttons: bool = False) -> str:
+def reply_for(
+    result: Result, today: Optional[date] = None, buttons: bool = False
+) -> str:
     """Expiry reply text for a lookup result; `buttons` says if the two buttons are shown."""
     if isinstance(result, Found):
         return _expiry_status(result.expires, today or myanmar_today(), buttons)
@@ -259,7 +285,9 @@ def status_reply_for(
         goal = f"/{POINTS_GOAL}" if remaining >= 0 else ""
         lines.append(f"⭐ Points: {_amount(balance)}{goal}")
         if remaining > 0:
-            lines.append(f"🎯 သက်တမ်းတိုးဖို့ <b>{_amount(remaining)} ပွိုင့်</b> လိုပါသေးတယ်။")
+            lines.append(
+                f"🎯 သက်တမ်းတိုးဖို့ <b>{_amount(remaining)} ပွိုင့်</b> လိုပါသေးတယ်။"
+            )
         else:
             lines.append("✅ သက်တမ်းတိုးဖို့ လိုအပ်တဲ့ ပွိုင့် ပြည့်ပါပြီ။")
     else:
@@ -301,7 +329,9 @@ async def _lookup_reply(
     try:
         if points:
             result = await directory.lookup_points(user.username)
-            events_url = context.application.bot_data.get("events_url", DEFAULT_EVENTS_URL)
+            events_url = context.application.bot_data.get(
+                "events_url", DEFAULT_EVENTS_URL
+            )
             text = points_reply_for(result, events_url)
             if isinstance(result, PointsFound):
                 options.update(
@@ -322,7 +352,10 @@ async def welcome(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     message = update.message
     if message is None:
         return
-    if _chat_kind(context, update.effective_chat) != "other" and update.effective_user is not None:
+    if (
+        _chat_kind(context, update.effective_chat) != "other"
+        and update.effective_user is not None
+    ):
         sent = await message.reply_text(WELCOME, reply_markup=keyboard())
         _remember_requester(context, update.effective_chat, sent, message)
 
@@ -336,7 +369,17 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     if kind == "other":
         return
     # Like /expiry and /points: buttons only in a direct message.
-    await message.reply_text(HELP, reply_markup=keyboard() if kind == "private" else None)
+    await message.reply_text(
+        HELP, reply_markup=keyboard() if kind == "private" else None
+    )
+
+
+async def unknown_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Answer a mistyped command with the guide. Direct messages only, no Sheet lookup."""
+    message = update.message
+    if message is None or _chat_kind(context, update.effective_chat) != "private":
+        return
+    await message.reply_text(f"{UNKNOWN_COMMAND}\n\n{HELP}", reply_markup=keyboard())
 
 
 def _log_lookup(points: bool, text: str) -> None:
@@ -348,11 +391,15 @@ def _log_lookup(points: bool, text: str) -> None:
         log.info("%s answered", kind)
 
 
-async def _command(update: Update, context: ContextTypes.DEFAULT_TYPE, points: bool) -> None:
+async def _command(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, points: bool
+) -> None:
     message = update.message
     if message is None:
         return
-    reply = await _lookup_reply(context, update.effective_chat, update.effective_user, points)
+    reply = await _lookup_reply(
+        context, update.effective_chat, update.effective_user, points
+    )
     if reply is not None:
         text, options = reply
         _log_lookup(points, text)
@@ -374,8 +421,12 @@ async def status_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     if message is None or user is None or kind == "other":
         return
     if kind == "group":  # no Sheet lookup and no member data in the group
-        button = InlineKeyboardButton(OPEN_DM_TEXT, url=f"https://t.me/{context.bot.username}")
-        await message.reply_text(STATUS_IN_DM, reply_markup=InlineKeyboardMarkup([[button]]))
+        button = InlineKeyboardButton(
+            OPEN_DM_TEXT, url=f"https://t.me/{context.bot.username}"
+        )
+        await message.reply_text(
+            STATUS_IN_DM, reply_markup=InlineKeyboardMarkup([[button]])
+        )
         return
     text = NOT_REGISTERED
     if user.username:
@@ -403,12 +454,18 @@ def _member_id(message) -> Optional[int]:
     service sender all show a shared id that never matches the real person tapping a button.
     """
     user_id = getattr(getattr(message, "from_user", None), "id", None)
-    if not isinstance(user_id, int) or isinstance(user_id, bool) or user_id in SHARED_SENDER_IDS:
+    if (
+        not isinstance(user_id, int)
+        or isinstance(user_id, bool)
+        or user_id in SHARED_SENDER_IDS
+    ):
         return None
     return user_id
 
 
-def _remember_requester(context: ContextTypes.DEFAULT_TYPE, chat, sent, requester) -> None:
+def _remember_requester(
+    context: ContextTypes.DEFAULT_TYPE, chat, sent, requester
+) -> None:
     """Record who asked for the buttons on `sent` (None = not one person, so unlocked)."""
     if chat is None or chat.type == "private" or sent is None:
         return
@@ -418,7 +475,9 @@ def _remember_requester(context: ContextTypes.DEFAULT_TYPE, chat, sent, requeste
         known.popitem(last=False)
 
 
-def _is_other_members_button(context: ContextTypes.DEFAULT_TYPE, message, clicker) -> bool:
+def _is_other_members_button(
+    context: ContextTypes.DEFAULT_TYPE, message, clicker
+) -> bool:
     """True when a group button belongs to another member's /start.
 
     The requester id saved when the bot sent the buttons is used. If there is none (for
@@ -438,13 +497,16 @@ def _is_other_members_button(context: ContextTypes.DEFAULT_TYPE, message, clicke
     return clicker.id != requester_id
 
 
-async def _callback(update: Update, context: ContextTypes.DEFAULT_TYPE, points: bool) -> None:
+async def _callback(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, points: bool
+) -> None:
     query = update.callback_query
     message = query.message
     accessible = message is not None and message.is_accessible
     if accessible:
-        if (_chat_kind(context, message.chat) == "group"
-                and _is_other_members_button(context, message, query.from_user)):
+        if _chat_kind(context, message.chat) == "group" and _is_other_members_button(
+            context, message, query.from_user
+        ):
             # Private pop-up for the tapper only: no Sheet lookup and nothing posted in the group.
             await query.answer(BUTTON_NOT_YOURS, show_alert=True)
             return
@@ -509,6 +571,13 @@ def register(application: Application) -> None:
         CallbackQueryHandler(points_callback, pattern=f"^{POINTS_CALLBACK}$")
     )
     application.add_handler(
-        MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.PRIVATE, welcome)
+        MessageHandler(
+            filters.TEXT & ~filters.COMMAND & filters.ChatType.PRIVATE, welcome
+        )
+    )
+    # After every CommandHandler: only commands none of them took get here. Groups stay silent,
+    # because a command there may be meant for another bot.
+    application.add_handler(
+        MessageHandler(filters.COMMAND & filters.ChatType.PRIVATE, unknown_command)
     )
     application.add_error_handler(on_error)

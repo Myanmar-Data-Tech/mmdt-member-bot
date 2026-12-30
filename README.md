@@ -10,7 +10,7 @@ Members can use these in a direct message or in a registered private group:
 - **My MMDT point** (`/points`): shows the member's balance and a progress bar toward the 20-point renewal goal. Below the goal, the reply suggests ways to earn the remaining points. The message ends with a link to MMDT Events. In a direct message, the My expiry and My MMDT point buttons stay available below the reply.
 - **Status** (`/status`): expiry date with days left, points and what is still needed for renewal, in one reply. The full reply is sent only in a direct message; in a group the bot answers with a button that opens the direct message, and nothing is looked up.
 
-`/help` shows a short guide to the commands and when to contact the admin team. It works in the same chats, never reads the sheet, and anyone there can use it, even if they are not in the sheet.
+`/help` shows a short guide to the commands and when to contact the admin team. It works in the same chats, never reads the sheet, and anyone there can use it, even if they are not in the sheet. In a direct message, an unknown command such as `/point` gets the same guide; in groups the bot ignores it, because it may be meant for another bot.
 
 For member data, the bot only ever replies with the asker's own `expired_date` and/or `mem_points`, never a name, email or status. A username that is not in the sheet gets a "not registered" message.
 
