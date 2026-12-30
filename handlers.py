@@ -339,6 +339,15 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     await message.reply_text(HELP, reply_markup=keyboard() if kind == "private" else None)
 
 
+def _log_lookup(points: bool, text: str) -> None:
+    """Log lookup completion without member state; warn when a fault returned TRY_LATER."""
+    kind = "points_lookup" if points else "expiry_lookup"
+    if text == TRY_LATER:
+        log.warning("%s unavailable", kind)
+    else:
+        log.info("%s answered", kind)
+
+
 async def _command(update: Update, context: ContextTypes.DEFAULT_TYPE, points: bool) -> None:
     message = update.message
     if message is None:
@@ -346,7 +355,7 @@ async def _command(update: Update, context: ContextTypes.DEFAULT_TYPE, points: b
     reply = await _lookup_reply(context, update.effective_chat, update.effective_user, points)
     if reply is not None:
         text, options = reply
-        log.info("points_lookup answered" if points else "expiry_lookup answered")
+        _log_lookup(points, text)
         await message.reply_text(text, **options)
 
 
@@ -447,7 +456,7 @@ async def _callback(update: Update, context: ContextTypes.DEFAULT_TYPE, points: 
     if reply is None:
         return
     text, options = reply
-    log.info("points_lookup answered" if points else "expiry_lookup answered")
+    _log_lookup(points, text)
     if message.chat.type != "private":
         # Never edit the shared message in a group: reply to the button instead.
         await message.reply_text(text, **options)

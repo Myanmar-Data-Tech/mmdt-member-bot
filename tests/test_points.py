@@ -317,6 +317,17 @@ def test_logs_never_contain_member_data(caplog):
         d.lookup_points = AsyncMock(side_effect=RuntimeError("alice_fake 19.0 -1001"))
         run(handlers.points_command(command_update(G1, "supergroup", "alice_fake"), make_ctx(d)))
     assert "RuntimeError" in caplog.text
+    assert "points_lookup unavailable" in caplog.text
     for secret in FAKE_PRIVATE_VALUES + ["alice_fake", "dupe_pts_fake", "nobody_here", "19.0",
                                          "30-Apr-2027", "-1001", "You have"]:
         assert str(secret) not in caplog.text
+
+
+def test_points_unavailable_callback_logs_warning_not_answered(caplog):
+    d = Mock()
+    d.lookup_points = AsyncMock(side_effect=SourceUnavailable("x"))
+    with caplog.at_level(logging.INFO):
+        run(handlers.points_callback(button_update(USER, "private", "alice_fake"), make_ctx(d)))
+    assert [(r.levelname, r.getMessage()) for r in caplog.records] == [
+        ("WARNING", "points_lookup unavailable")
+    ]

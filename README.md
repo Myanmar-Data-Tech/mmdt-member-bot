@@ -25,6 +25,7 @@ Telegram  --webhook-->  Starlette app (app.py) on Cloud Run  --read-only-->  Goo
 - **Who may ask** is decided only by the sheet: the sender's Telegram username (case-insensitive, without `@`) must appear in the `tele_name` column. The bot does not check group membership and needs no admin rights in groups.
 - **Registered groups**: the bot answers in groups listed in `ALLOWED_GROUP_IDS` and leaves any group that is not listed.
 - **Group buttons**: the buttons on the group `/start` reply only work for the member who sent `/start`. Anyone else who taps them gets a private pop-up telling them to run `/start`, `/expiry` or `/points` themselves; nothing is looked up or posted in the group. Direct messages are not affected.
+- **Logging**: logs are written to `stdout` as single-line JSON with Cloud Run's `severity` field (`INFO`, `WARNING`, `ERROR`) and never contain usernames, chat ids, dates, points or tokens.
 - Accepted risk: a person who takes over a former member's `@username`, or who is still listed in the sheet after leaving the group, can still read that row's expiry date and points (those two values only). The admin team keeps the sheet correct.
 
 ### Sheet layout

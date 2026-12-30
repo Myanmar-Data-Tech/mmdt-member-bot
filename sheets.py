@@ -265,6 +265,7 @@ class SheetsClient:
             raise
 
     def _fetch(self) -> dict[str, list[tuple[Optional[date], Optional[float]]]]:
+        started = time.monotonic()
         title = self._resolve_title()
         q = _quote_title(title)
         if self._cols is None:  # first use: learn column positions from the header only
@@ -294,7 +295,8 @@ class SheetsClient:
                 )
         if not snapshot:
             raise SourceUnavailable("sheet has no member rows")
-        log.info("sheet refreshed: %d usernames", len(snapshot))
+        duration_ms = int((time.monotonic() - started) * 1000)
+        log.info("sheet refreshed: %d usernames in %dms", len(snapshot), duration_ms)
         return snapshot
 
 
