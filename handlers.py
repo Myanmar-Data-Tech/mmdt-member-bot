@@ -2,6 +2,7 @@
 command or a button. Replies contain only the asker's own date or points.
 /help is a fixed guide to the commands and never reads the Sheet. An unknown command in a
 direct message gets the same guide.
+/faq is a DM-only interactive guide to MMDT group topics and never reads the Sheet.
 
 Safety choices:
 - The username used for the lookup always comes from the Telegram sender
@@ -35,6 +36,7 @@ from telegram.ext import (
     filters,
 )
 
+import faq
 from config import DEFAULT_EVENTS_URL
 from sheets import (Ambiguous, Found, NoDate, NoPoints, NotRegistered, PointsFound,
                     PointsResult, Result, SourceUnavailable)
@@ -82,6 +84,7 @@ HELP = (
     "🤖 MMDT Member Bot အသုံးပြုနည်း\n\n"
     "/expiry – Membership ကုန်ဆုံးမယ့်ရက် ကြည့်မယ်\n"
     "/points – ရရှိထားတဲ့ MMDT Points ကြည့်မယ်\n"
+    "/faq – MMDT group topics FAQ ကြည့်မယ် (DM only)\n"
     "/start – Bot ကို စတင်အသုံးပြုမယ်\n"
     "/help – အသုံးပြုနည်း ပြန်ကြည့်မယ်\n\n"
     "ℹ️ ကိုယ့် Telegram username နဲ့ ရှာပေးတာဖြစ်လို့ ကိုယ့်အချက်အလက်ကိုပဲ ကြည့်လို့ရပါတယ်ဗျာ။\n\n"
@@ -411,6 +414,64 @@ async def points_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     await _callback(update, context, True)
 
 
+def _render_faq_topic(context: ContextTypes.DEFAULT_TYPE, topic: faq.FaqTopic) -> str:
+    events_url = context.application.bot_data.get("events_url", DEFAULT_EVENTS_URL)
+    return faq.render_topic(
+        topic,
+        points_goal=POINTS_GOAL,
+        attendance_points=ATTENDANCE_POINTS,
+        facilitator_points=FACILITATOR_POINTS,
+        events_link_html=events_link(events_url),
+    )
+
+
+async def faq_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """DM-only interactive guide to MMDT group topics; never reads the Sheet."""
+    message = update.message
+    if message is None or _chat_kind(context, update.effective_chat) != "private":
+        return
+    if update.effective_user is None:
+        return
+    topic = faq.resolve_topic(" ".join(context.args)) if context.args else None
+    if topic is not None:
+        text, markup = _render_faq_topic(context, topic), faq.topic_keyboard(topic)
+    else:
+        text, markup = faq.FAQ_MENU_TEXT, faq.menu_keyboard()
+    await message.reply_text(
+        text,
+        reply_markup=markup,
+        parse_mode=ParseMode.HTML,
+        link_preview_options=LinkPreviewOptions(is_disabled=True),
+    )
+
+
+async def faq_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Switch between the /faq topic menu and individual topic summaries in DM."""
+    query = update.callback_query
+    message = query.message
+    accessible = message is not None and message.is_accessible
+    await query.answer()
+    if not accessible or _chat_kind(context, message.chat) != "private" or query.from_user is None:
+        return
+    data = query.data or ""
+    if data == faq.FAQ_MENU_CALLBACK:
+        text, markup = faq.FAQ_MENU_TEXT, faq.menu_keyboard()
+    else:
+        topic = faq.TOPICS_BY_KEY.get(data.removeprefix(faq.FAQ_PREFIX))
+        if topic is None:
+            return
+        text, markup = _render_faq_topic(context, topic), faq.topic_keyboard(topic)
+    try:
+        await query.edit_message_text(
+            text,
+            reply_markup=markup,
+            parse_mode=ParseMode.HTML,
+            link_preview_options=LinkPreviewOptions(is_disabled=True),
+        )
+    except BadRequest as exc:  # e.g. "message is not modified" on a repeat tap
+        log.info("edit skipped: %s", type(exc).__name__)
+
+
 async def guard_groups(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Runs first for every update. Leaves and ignores any group that is not registered."""
     chat = update.effective_chat
@@ -437,11 +498,15 @@ def register(application: Application) -> None:
     application.add_handler(CommandHandler("start", welcome, filters=chats))
     application.add_handler(CommandHandler("expiry", expiry_command, filters=chats))
     application.add_handler(CommandHandler("points", points_command, filters=chats))
+    application.add_handler(CommandHandler("faq", faq_command, filters=filters.ChatType.PRIVATE))
     application.add_handler(
         CallbackQueryHandler(expiry_callback, pattern=f"^{EXPIRY_CALLBACK}$")
     )
     application.add_handler(
         CallbackQueryHandler(points_callback, pattern=f"^{POINTS_CALLBACK}$")
+    )
+    application.add_handler(
+        CallbackQueryHandler(faq_callback, pattern=faq.FAQ_CALLBACK_PATTERN)
     )
     application.add_handler(
         MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.PRIVATE, welcome)

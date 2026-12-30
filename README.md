@@ -11,6 +11,10 @@ Two actions, in a direct message or in a registered private group:
 
 `/help` shows a short guide to the commands and when to contact the admin team. It works in the same chats, never reads the sheet, and anyone there can use it, even if they are not in the sheet. In a direct message, an unknown command such as `/point` gets the same guide; in groups the bot ignores it, because it may be meant for another bot.
 
+Direct-message-only guide:
+
+- **Topic FAQ** (`/faq`, or `/faq <topic>` such as `/faq python`): an interactive guide to the MMDT group topics and community guidelines. Works without reading the Google Sheet, so anyone can use it in a direct message; ignored in groups. The topic descriptions live in `faq.py` and are maintained by the admin team / maintainers via pull requests when group topics or rules change.
+
 For member data, the bot only ever replies with the asker's own `expired_date` or `mem_points`, never a name, email or status. A username that is not in the sheet gets a "not registered" message.
 
 ## How it works
