@@ -1,6 +1,7 @@
 """Telegram handlers. Two actions: "My expiry" (/expiry) and "My MMDT point" (/points), each as a
 command or a button. Replies contain only the asker's own date or points.
-/help is a fixed guide to the commands and never reads the Sheet.
+/help is a fixed guide to the commands and never reads the Sheet. An unknown command in a
+direct message gets the same guide.
 
 Safety choices:
 - The username used for the lookup always comes from the Telegram sender
@@ -90,6 +91,8 @@ HELP = (
     "ℹ️ ကိုယ့် Telegram username နဲ့ ရှာပေးတာဖြစ်လို့ ကိုယ့်အချက်အလက်ကိုပဲ ကြည့်လို့ရပါတယ်ဗျာ။\n\n"
     "❓ ရှာမတွေ့ရင် (သို့) username ပြောင်းထားရင် Admin Team ကို ဆက်သွယ်ပေးပါဗျာ။"
 )
+# Shown above HELP in a direct message; what the member typed is never repeated back.
+UNKNOWN_COMMAND = "🤔 ဒီ command ကို ကျွန်တော် မသိသေးပါဘူးဗျာ။ အောက်က command တွေကို သုံးကြည့်ပေးပါဗျာ။"
 
 
 def keyboard() -> InlineKeyboardMarkup:
@@ -331,6 +334,14 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     await message.reply_text(HELP, reply_markup=keyboard() if kind == "private" else None)
 
 
+async def unknown_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Answer a mistyped command with the guide. Direct messages only, no Sheet lookup."""
+    message = update.message
+    if message is None or _chat_kind(context, update.effective_chat) != "private":
+        return
+    await message.reply_text(f"{UNKNOWN_COMMAND}\n\n{HELP}", reply_markup=keyboard())
+
+
 def _log_lookup(points: bool, text: str) -> None:
     """Log lookup completion without member state; warn when a fault returned TRY_LATER."""
     kind = "points_lookup" if points else "expiry_lookup"
@@ -472,5 +483,10 @@ def register(application: Application) -> None:
     )
     application.add_handler(
         MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.PRIVATE, welcome)
+    )
+    # After every CommandHandler: only commands none of them took get here. Groups stay silent,
+    # because a command there may be meant for another bot.
+    application.add_handler(
+        MessageHandler(filters.COMMAND & filters.ChatType.PRIVATE, unknown_command)
     )
     application.add_error_handler(on_error)
