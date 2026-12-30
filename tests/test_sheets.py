@@ -129,6 +129,7 @@ def test_only_header_and_three_columns_requested_and_nothing_private_logged(capl
     for ranges in session.batch_calls:  # FakeSheetsSession also asserts single columns only
         assert [r.split("!")[1] for r in ranges] in (["1:1"], ["1:1", "E:E", "I:I", "K:K"])
     text = caplog.text
+    assert "sheet refreshed:" in text and "ms" in text
     for private in FAKE_PRIVATE_VALUES + ["alice_fake", "30-Apr-2027", "nobody_here", "19.0"]:
         assert private not in text
 

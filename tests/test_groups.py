@@ -402,8 +402,20 @@ def test_logs_contain_no_usernames_or_ids(caplog):
         run(handlers.expiry_command(message_update(G1, "supergroup"), make_ctx(dir_=d)))
         run(handlers.expiry_command(message_update(USER, "private"), make_ctx()))
     assert "RuntimeError" in caplog.text
+    assert "expiry_lookup unavailable" in caplog.text
+    assert "expiry_lookup answered" in caplog.text
     for secret in ("alice_fake", "-1001", "30-Apr-2027"):
         assert secret not in caplog.text
+
+
+def test_source_unavailable_logs_warning_not_answered(caplog):
+    d = Mock()
+    d.lookup = AsyncMock(side_effect=SourceUnavailable("x"))
+    with caplog.at_level(logging.INFO):
+        run(handlers.expiry_command(message_update(USER, "private"), make_ctx(dir_=d)))
+    assert [(r.levelname, r.getMessage()) for r in caplog.records] == [
+        ("WARNING", "expiry_lookup unavailable")
+    ]
 
 
 # --- config ------------------------------------------------------------------------

@@ -4,6 +4,7 @@ import html
 from html.parser import HTMLParser
 import pathlib
 import re
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -331,6 +332,38 @@ def test_faq_command_is_registered_private_only():
     )
     assert faq_handlers[0].filters.check_update(dm_msg)
     assert not faq_handlers[0].filters.check_update(grp_msg)
+
+
+def _chosen_handler(text, chat_type="private", chat_id=USER):
+    from telegram.ext import Application
+    bot = SimpleNamespace(username="fake_mmdt_bot", defaults=None)
+    word = text.split()[0]
+    update = Update.de_json({
+        "update_id": 1,
+        "message": {
+            "message_id": 1, "date": 1, "text": text,
+            "chat": {"id": chat_id, "type": chat_type},
+            "from": {"id": USER, "is_bot": False, "first_name": "Fake"},
+            "entities": [{"type": "bot_command", "offset": 0, "length": len(word)}],
+        },
+    }, bot)
+    app = Application.builder().token("1:fake").updater(None).build()
+    handlers.register(app)
+    for handler in app.handlers[0]:
+        if handler.check_update(update) not in (None, False):
+            return handler.callback
+    return None
+
+
+@pytest.mark.parametrize("text", ["/faq", "/FAQ", "/faq python", "/faq@fake_mmdt_bot"])
+def test_faq_routes_before_unknown_command_in_dm(text):
+    assert _chosen_handler(text, chat_type="private", chat_id=USER) is handlers.faq_command
+
+
+@pytest.mark.parametrize("chat_type", ["group", "supergroup"])
+@pytest.mark.parametrize("text", ["/faq", "/faq python"])
+def test_faq_stays_silent_in_groups_under_full_routing(chat_type, text):
+    assert _chosen_handler(text, chat_type=chat_type, chat_id=GROUP) is None
 
 
 # --- faq callback ------------------------------------------------------------

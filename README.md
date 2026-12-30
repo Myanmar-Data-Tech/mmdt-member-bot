@@ -9,7 +9,7 @@ Two actions, in a direct message or in a registered private group:
 - **My expiry** (`/expiry`): shows the member's own membership expiry date and the days left, counted by the Myanmar date. In the last 30 days the reply also points to `/points`; after the expiry date it points to the admin team.
 - **My MMDT point** (`/points`): shows the member's balance and a progress bar toward the 20-point renewal goal. Below the goal, the reply suggests ways to earn the remaining points. The message ends with a link to MMDT Events. In a direct message, the My expiry and My MMDT point buttons stay available below the reply.
 
-`/help` shows a short guide to the commands and when to contact the admin team. It works in the same chats, never reads the sheet, and anyone there can use it, even if they are not in the sheet.
+`/help` shows a short guide to the commands and when to contact the admin team. It works in the same chats, never reads the sheet, and anyone there can use it, even if they are not in the sheet. In a direct message, an unknown command such as `/point` gets the same guide; in groups the bot ignores it, because it may be meant for another bot.
 
 Direct-message-only guide:
 
@@ -28,6 +28,7 @@ Telegram  --webhook-->  Starlette app (app.py) on Cloud Run  --read-only-->  Goo
 - **Who may ask** is decided only by the sheet: the sender's Telegram username (case-insensitive, without `@`) must appear in the `tele_name` column. The bot does not check group membership and needs no admin rights in groups.
 - **Registered groups**: the bot answers in groups listed in `ALLOWED_GROUP_IDS` and leaves any group that is not listed.
 - **Group buttons**: the buttons on the group `/start` reply only work for the member who sent `/start`. Anyone else who taps them gets a private pop-up telling them to run `/start`, `/expiry` or `/points` themselves; nothing is looked up or posted in the group. Direct messages are not affected.
+- **Logging**: logs are written to `stdout` as single-line JSON with Cloud Run's `severity` field (`INFO`, `WARNING`, `ERROR`) and never contain usernames, chat ids, dates, points or tokens.
 - Accepted risk: a person who takes over a former member's `@username`, or who is still listed in the sheet after leaving the group, can still read that row's expiry date and points (those two values only). The admin team keeps the sheet correct.
 
 ### Sheet layout
