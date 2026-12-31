@@ -271,10 +271,7 @@ def _chat_kind(context: ContextTypes.DEFAULT_TYPE, chat) -> str:
 
 
 async def _lookup_reply(
-    context: ContextTypes.DEFAULT_TYPE,
-    chat,
-    user,
-    points: bool,
+    context: ContextTypes.DEFAULT_TYPE, chat, user, points: bool
 ) -> tuple[str, dict] | None:
     """Choose the same text and Telegram options for a command or a button tap.
 
