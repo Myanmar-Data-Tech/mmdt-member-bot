@@ -65,7 +65,8 @@ class PointsFound:
     points: float  # finite and >= 0
     # The member's expiry date, for the pace line in the points reply. None when blank,
     # unreadable or different across the member's rows. Left out of ==, so a result still
-    # equals PointsFound(points).
+    # equals PointsFound(points); an == check therefore cannot catch a wrong date, so
+    # tests check .expires directly.
     expires: Optional[date] = field(default=None, compare=False)
 
 
@@ -385,14 +386,16 @@ class MemberDirectory:
         return NoDate() if values[0] is None else Found(values[0])
 
     async def lookup_points(self, username: Optional[str]) -> PointsResult:
-        values = await self._rows(username, 1)
-        if values is None:
+        key = normalize_username(username)
+        # One snapshot read, so the points and the date always come from the same refresh.
+        rows = (await self._snapshot_now()).get(key) if key else None  # (date, points) pairs
+        if not rows:
             return NotRegistered()
-        if len(set(values)) > 1:
-            log.warning("ambiguous member rows: count=%d", len(values))  # no identifiers
+        if len({points for _, points in rows}) > 1:
+            log.warning("ambiguous member rows: count=%d", len(rows))  # no identifiers
             return Ambiguous()
-        if values[0] is None:
+        points = rows[0][1]
+        if points is None:
             return NoPoints()
-        # Same cached snapshot (60 s), so this second read costs no Sheets call.
-        dates = set(await self._rows(username, 0) or ())
-        return PointsFound(values[0], dates.pop() if len(dates) == 1 else None)
+        dates = {expires for expires, _ in rows}
+        return PointsFound(points, dates.pop() if len(dates) == 1 else None)

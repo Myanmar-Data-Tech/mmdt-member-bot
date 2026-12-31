@@ -85,7 +85,9 @@ def test_pace_never_falls_short():
             text = handlers._pace(Decimal(events), in_days(days), TODAY)
             weeks = days // 7
             # The warning appears exactly when the weekly pace is above the limit.
-            hard = -(-events // max(weeks, 1)) > handlers.MAX_EVENTS_PER_WEEK
+            limit = handlers.MAX_EVENTS_PER_WEEK
+            # In the last week the limit is scaled to the days left (today counts).
+            hard = (events * 7 > limit * (days + 1)) if weeks == 0 else -(-events // weeks) > limit
             assert text.endswith(handlers.HARD_TO_REACH) == hard
             if m := re.search(r"သက်တမ်းမကုန်ခင် Event (\d+) ခု", text):
                 assert int(m.group(1)) >= events
@@ -117,3 +119,26 @@ def test_expired_member_gets_no_pace_line():
     update = command_update(-1001, "supergroup", "bob_fake")  # 1 point, expired 31-Oct-2026
     asyncio.run(handlers.points_command(update, make_ctx()))
     assert PACE_START not in update.message.reply_text.call_args[0][0]
+
+
+@pytest.mark.parametrize("events,days,hard", [
+    (3, 0, True),    # 3 events on the last day: hard (was not flagged when a week counted as one)
+    (4, 6, False),   # 4 events in the last 7 days (today counts): exactly the limit
+    (5, 6, True),
+    (2, 2, True),    # 2 events in 3 days: about 4.7 a week, above the limit
+    (2, 3, False),   # 2 events in 4 days: 3.5 a week
+])
+def test_last_week_limit_uses_the_days_left(events, days, hard):
+    text = handlers._pace(Decimal(events), in_days(days), TODAY)
+    assert text.endswith(handlers.HARD_TO_REACH) == hard
+
+
+def test_today_can_be_passed_in_without_the_clock():
+    other_day = date(2027, 1, 1)
+    text = points_reply_for(PointsFound(13.0, other_day + timedelta(days=35)), today=other_day)
+    assert "📅 သက်တမ်းကုန်ဖို့ 5 ပတ်" in text
+
+
+def test_pace_does_not_promise_full_points():
+    text = points_reply_for(PointsFound(13.0, in_days(121)))
+    assert "ပွိုင့်ပြည့်နိုင်ပါတယ်" in text and "ပွိုင့်ပြည့်ပါမယ်" not in text

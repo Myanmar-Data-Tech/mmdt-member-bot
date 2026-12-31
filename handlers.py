@@ -191,7 +191,8 @@ def _pace(remaining: Decimal, expires: date, today: date) -> Optional[str]:
         return None
     events = ceil(remaining / ATTENDANCE_POINTS)
     weeks = days_left // 7
-    # Weeks or days only, never the date itself: the points reply carries no expiry date.
+    # Approximate time left (weeks, or days in the last week), not the date itself. Near the
+    # end this narrows to the exact day, as /expiry already shows in the same chats.
     if days_left == 0:
         deadline = "📅 သက်တမ်းကုန်ဖို့ ဒီနေ့ နောက်ဆုံးရက်ပါ။"
     elif weeks == 0:
@@ -203,15 +204,18 @@ def _pace(remaining: Decimal, expires: date, today: date) -> Optional[str]:
     elif events <= weeks:
         every = weeks // events
         when = "အပတ်တိုင်း" if every == 1 else f"{every} ပတ်မှာ တစ်ခါ"
-        pace = f"⏳ {when} Event 1 ခု တက်ရောက်ရင် ပွိုင့်ပြည့်ပါမယ်။"
+        pace = f"⏳ {when} Event 1 ခု တက်ရောက်ရင် ပွိုင့်ပြည့်နိုင်ပါတယ်။"
     else:
         pace = f"⏳ တစ်ပတ်ကို Event {ceil(events / weeks)} ခု တက်ရောက်ဖို့ လိုပါတယ်။"
-    if ceil(events / max(weeks, 1)) > MAX_EVENTS_PER_WEEK:  # under a week counts as one
+    # Above the weekly limit; in the last week, scaled to the days left (today counts).
+    if (events * 7 > MAX_EVENTS_PER_WEEK * (days_left + 1) if weeks == 0
+            else ceil(events / weeks) > MAX_EVENTS_PER_WEEK):
         pace += f" {HARD_TO_REACH}"
     return f"{deadline}\n{pace}"
 
 
-def _points_progress(balance: float, expires: Optional[date] = None) -> str:
+def _points_progress(balance: float, expires: Optional[date] = None,
+                     today: Optional[date] = None) -> str:
     """HTML progress message for a balance: bar, status line and, below the goal, plans."""
     # Use decimal arithmetic so a balance of 19.99 shows exactly 0.01 remaining.
     points = Decimal(str(balance))
@@ -224,7 +228,10 @@ def _points_progress(balance: float, expires: Optional[date] = None) -> str:
         shown += f"/{POINTS_GOAL}"
     summary = f"⭐ <b>သင့်ရဲ့ MMDT Points — {shown}</b>\n{bar} {_amount(percent)}%"
     # Pace block, placed right after the "points still needed" line; empty when not shown.
-    pace = _pace(remaining, expires, myanmar_today()) if expires and points < POINTS_GOAL else None
+    if expires and points < POINTS_GOAL:
+        pace = _pace(remaining, expires, today or myanmar_today())
+    else:
+        pace = None
     pace = f"\n\n{pace}" if pace else ""
 
     if points == 0:
@@ -271,10 +278,12 @@ def events_link(url: str = DEFAULT_EVENTS_URL) -> str:
     return f'<a href="{html.escape(url, quote=True)}">{EVENTS_LINK_TEXT}</a>'
 
 
-def points_reply_for(result: PointsResult, events_url: str = DEFAULT_EVENTS_URL) -> str:
+def points_reply_for(result: PointsResult, events_url: str = DEFAULT_EVENTS_URL,
+                     today: Optional[date] = None) -> str:
     """My MMDT point reply text; only a found balance is HTML (with the Events link)."""
     if isinstance(result, PointsFound):
-        return f"{_points_progress(result.points, result.expires)}\n\n{events_link(events_url)}"
+        progress = _points_progress(result.points, result.expires, today)
+        return f"{progress}\n\n{events_link(events_url)}"
     if isinstance(result, NotRegistered):
         return NOT_REGISTERED
     if isinstance(result, NoPoints):
