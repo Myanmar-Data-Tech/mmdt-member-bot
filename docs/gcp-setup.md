@@ -141,6 +141,8 @@ export ALLOWED_GROUP_IDS=-1001234567890   # comma-separated chat ids of the regi
     | `SHEET_ID` / `SHEET_GID` | values above (Actions **variables**, not secrets; see "Switching to a new sheet") |
     | `ALLOWED_GROUP_IDS` | comma-separated ids of the registered private groups, e.g. `-1001234567890,-1009876543210` (required; the service will not start without it). Get an id by opening the group in web.telegram.org: `#-1234567890` in the URL means `-1001234567890`. Not secret. |
     | `EVENTS_URL` | Optional. An `https://` link shown under the My MMDT point reply; leave it unset to use the built-in default. It must not contain `@`. A value that is not `https://` stops the new revision from starting, so the deploy fails and the old revision keeps running. |
+    | `PROFILE_LOOKUP_URL` | Optional. An `https://` link for the "Lookup/Update Profile" button on the private `/start` reply; leave it unset to hide the button. It must not contain `@` or spaces. Unlike `EVENTS_URL`, an invalid value does not stop startup: the button is just hidden. |
+    | `WALKING_STEPS_URL` | Optional. An `https://` link for the "Fill Walking Steps" button on the private `/start` reply; same rules as `PROFILE_LOOKUP_URL`. |
 
     After adding a group: add the bot to it as a normal member (**no admin rights needed**; the bot never asks Telegram who is in a group), update this variable, redeploy, and re-run `set_webhook.py set` (step 15's command) so `my_chat_member` updates are delivered. The bot leaves any group not in the list.
 
