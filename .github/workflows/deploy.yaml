@@ -36,6 +36,8 @@ jobs:
       EVENTS_URL: ${{ vars.EVENTS_URL }}
       USERNAME_CHANGE_URL: ${{ vars.USERNAME_CHANGE_URL }}
       USERNAME_GUIDE_URL: ${{ vars.USERNAME_GUIDE_URL }}
+      PROFILE_LOOKUP_URL: ${{ vars.PROFILE_LOOKUP_URL }}
+      WALKING_STEPS_URL: ${{ vars.WALKING_STEPS_URL }}
       TOKEN_SECRET_VERSION: ${{ vars.TOKEN_SECRET_VERSION || '1' }}
       WEBHOOK_SECRET_VERSION: ${{ vars.WEBHOOK_SECRET_VERSION || '1' }}
     steps:
@@ -45,6 +47,21 @@ jobs:
             echo "::error::GitHub Actions variable ALLOWED_GROUP_IDS is empty or not set. Set it (Settings > Secrets and variables > Actions > Variables) to the registered group ids, then re-run."
             exit 1
           fi
+
+      - name: Check the optional link variables
+        # The deploy uses @ as the separator, so an @ in a value would start a new environment
+        # variable on the service instead of failing. Names only in the log, never the values.
+        run: |
+          for name in USERNAME_CHANGE_URL USERNAME_GUIDE_URL PROFILE_LOOKUP_URL WALKING_STEPS_URL; do
+            value="${!name}"
+            if [ -z "${value// }" ]; then
+              continue
+            fi
+            if [[ "$value" != https://* || "$value" == *@* || "$value" =~ [[:space:]] ]]; then
+              echo "::error::GitHub Actions variable ${name} must be an https:// link with no @ and no spaces (or be left unset). Fix or delete it, then re-run."
+              exit 1
+            fi
+          done
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,7 +86,7 @@ jobs:
         run: |
           # "^@^" makes @ the separator, so values may contain commas (but not @).
           # --set-env-vars replaces every variable on the service, so each one the bot
-          # reads must be listed here. Optional URLs are omitted when unset.
+          # reads must be listed here. Optional URLs are omitted when their variable is unset.
           ENV_VARS="^@^SHEET_ID=${SHEET_ID}@SHEET_GID=${SHEET_GID}@ALLOWED_GROUP_IDS=${ALLOWED_GROUP_IDS}"
           if [ -n "${EVENTS_URL// }" ]; then
             ENV_VARS="${ENV_VARS}@EVENTS_URL=${EVENTS_URL}"
@@ -79,6 +96,12 @@ jobs:
           fi
           if [ -n "${USERNAME_GUIDE_URL// }" ]; then
             ENV_VARS="${ENV_VARS}@USERNAME_GUIDE_URL=${USERNAME_GUIDE_URL}"
+          fi
+          if [ -n "${PROFILE_LOOKUP_URL// }" ]; then
+            ENV_VARS="${ENV_VARS}@PROFILE_LOOKUP_URL=${PROFILE_LOOKUP_URL}"
+          fi
+          if [ -n "${WALKING_STEPS_URL// }" ]; then
+            ENV_VARS="${ENV_VARS}@WALKING_STEPS_URL=${WALKING_STEPS_URL}"
           fi
           gcloud run deploy "$SERVICE" \
             --project "$PROJECT_ID" --region "$REGION" \

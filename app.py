@@ -65,6 +65,8 @@ def create_app(
     application.bot_data["events_url"] = settings.events_url
     application.bot_data["username_change_url"] = settings.username_change_url
     application.bot_data["username_guide_url"] = settings.username_guide_url
+    application.bot_data["profile_lookup_url"] = settings.profile_lookup_url
+    application.bot_data["walking_steps_url"] = settings.walking_steps_url
     handlers.register(application)
     recent = RecentIds()
     expected = settings.webhook_secret.encode()

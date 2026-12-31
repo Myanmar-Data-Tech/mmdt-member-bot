@@ -143,6 +143,8 @@ export ALLOWED_GROUP_IDS=-1001234567890   # comma-separated chat ids of the regi
     | `EVENTS_URL` | Optional. An `https://` link shown under the My MMDT point reply; leave it unset to use the built-in default. It must not contain `@`. A value that is not `https://` stops the new revision from starting, so the deploy fails and the old revision keeps running. |
     | `USERNAME_CHANGE_URL` | Optional. An `https://` URL of the Google Form for username-change requests; leave it unset to hide the button. It must not contain `@`. Not secret. |
     | `USERNAME_GUIDE_URL` | Optional. An `https://` link to the guide shown when a user has not set a Telegram username; leave it unset to hide the button. It must not contain `@`. Not secret. |
+    | `PROFILE_LOOKUP_URL` | Optional. An `https://` link for the "Lookup/Update Profile" button on the private `/start` reply; leave it unset to hide the button. It must not contain `@` or spaces. Unlike `EVENTS_URL`, an invalid value does not stop startup: the button is just hidden. |
+    | `WALKING_STEPS_URL` | Optional. An `https://` link for the "Fill Walking Steps" button on the private `/start` reply; same rules as `PROFILE_LOOKUP_URL`. |
 
     After adding a group: add the bot to it as a normal member (**no admin rights needed**; the bot never asks Telegram who is in a group), update this variable, redeploy, and re-run `set_webhook.py set` (step 15's command) so `my_chat_member` updates are delivered. The bot leaves any group not in the list.
 
@@ -175,7 +177,7 @@ No code change is needed; the sheet is configuration only.
 2. Open the new sheet → Share → add the runtime service account (`$RUNTIME_SA_EMAIL`) as **Viewer**. Untick "Notify", and do not turn on link sharing.
 3. Redeploy so Cloud Run picks up the variables: merging to `main` does it, or re-run the **Deploy to Cloud Run** workflow when only variables changed.
 
-Until the sheet is shared, users get "Sorry, we cannot check right now. Please try again later." (a 403 or 404 in the logs). The first row must have the headers listed above, including `mem_points`.
+Until the new sheet is shared, users get the bot's retry-later message (a 403 or 404 appears in the logs). A redeploy starts with an empty cache, so old-sheet results are not served. The bot serves cached results for up to 15 minutes only when a refresh fails on an instance that is already running. The first row must have the headers listed above, including `mem_points`.
 
 ## Local check with fake data
 

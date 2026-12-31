@@ -63,6 +63,8 @@ Environment variable names (see [.env.example](.env.example)):
 | `EVENTS_URL` | Optional `https://` link shown under the My MMDT point reply. Defaults to the MMDT Events site when unset |
 | `USERNAME_CHANGE_URL` | Optional `https://` link to the Google Form shown as a button when a Telegram username is not found in the sheet. Omitted when unset |
 | `USERNAME_GUIDE_URL` | Optional `https://` link to the guide shown as a button when a user has not set a Telegram username. Omitted when unset |
+| `PROFILE_LOOKUP_URL` | Optional `https://` link for the "Lookup/Update Profile" button on the private `/start` reply. The button is hidden when unset, or when the value is not `https://`, contains `@` or has spaces |
+| `WALKING_STEPS_URL` | Optional `https://` link for the "Fill Walking Steps" button on the private `/start` reply. Same rules as `PROFILE_LOOKUP_URL` |
 
 `PORT` is set by Cloud Run. `scripts/set_webhook.py` registers, inspects or removes the webhook by hand; the app never does.
 

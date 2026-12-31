@@ -35,7 +35,7 @@ from telegram.ext import (
     filters,
 )
 
-from config import DEFAULT_EVENTS_URL
+from config import DEFAULT_EVENTS_URL, optional_link
 from sheets import (Ambiguous, Found, NoDate, NoPoints, NotRegistered, PointsFound,
                     PointsResult, Result, SourceUnavailable)
 
@@ -48,6 +48,11 @@ REQUESTERS_KEPT = 5000  # newest group /start replies whose requester is remembe
 
 EXPIRY_CALLBACK = "expiry"
 POINTS_CALLBACK = "points"
+
+# Link buttons on the private /start reply; the URLs come from settings (PROFILE_LOOKUP_URL,
+# WALKING_STEPS_URL) and a button is left out when its setting is empty or invalid.
+PROFILE_LOOKUP_LABEL = "🔍 Lookup/Update Profile"
+WALKING_STEPS_LABEL = "🚶 Fill Walking Steps"
 
 # Reply texts. CANNOT_CONFIRM_POINTS (ambiguous rows) and NO_POINTS currently share wording.
 CANNOT_CONFIRM_POINTS = "Member Point ရှာမတွေ့ပါဘူးဗျာ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
@@ -126,6 +131,17 @@ def username_guide_keyboard(url: str) -> Optional[InlineKeyboardMarkup]:
     return InlineKeyboardMarkup([[
         InlineKeyboardButton(USERNAME_GUIDE_BUTTON_TEXT, url=url),
     ]])
+def start_keyboard(profile_lookup_url: str = "", walking_steps_url: str = "") -> InlineKeyboardMarkup:
+    """keyboard() plus a row of link buttons; each link is shown only when its setting is valid."""
+    rows = list(keyboard().inline_keyboard)
+    links = []
+    if optional_link(profile_lookup_url):
+        links.append(InlineKeyboardButton(PROFILE_LOOKUP_LABEL, url=optional_link(profile_lookup_url)))
+    if optional_link(walking_steps_url):
+        links.append(InlineKeyboardButton(WALKING_STEPS_LABEL, url=optional_link(walking_steps_url)))
+    if links:
+        rows.append(links)
+    return InlineKeyboardMarkup(rows)
 
 
 def myanmar_today(now: Optional[datetime] = None) -> date:
@@ -315,8 +331,18 @@ async def welcome(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     message = update.message
     if message is None:
         return
-    if _chat_kind(context, update.effective_chat) != "other" and update.effective_user is not None:
-        sent = await message.reply_text(WELCOME, reply_markup=keyboard())
+    kind = _chat_kind(context, update.effective_chat)
+    if kind != "other" and update.effective_user is not None:
+        text = message.text
+        is_command = isinstance(text, str) and text.startswith("/")  # plain text also lands here
+        if kind == "private" and is_command:  # link buttons: private /start only
+            bot_data = context.application.bot_data
+            markup = start_keyboard(
+                bot_data.get("profile_lookup_url", ""), bot_data.get("walking_steps_url", "")
+            )
+        else:
+            markup = keyboard()
+        sent = await message.reply_text(WELCOME, reply_markup=markup)
         _remember_requester(context, update.effective_chat, sent, message)
 
 
