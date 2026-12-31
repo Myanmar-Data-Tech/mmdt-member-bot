@@ -35,6 +35,7 @@ from telegram.ext import (
     filters,
 )
 
+import companions
 from config import DEFAULT_EVENTS_URL, optional_link
 from sheets import (Ambiguous, Found, NoDate, NoPoints, NotRegistered, PointsFound,
                     PointsResult, Result, SourceUnavailable)
@@ -87,6 +88,7 @@ HELP = (
     "🤖 MMDT Member Bot အသုံးပြုနည်း\n\n"
     "/expiry – Membership ကုန်ဆုံးမယ့်ရက် ကြည့်မယ်\n"
     "/points – ရရှိထားတဲ့ MMDT Points ကြည့်မယ်\n"
+    "/companion – ကိုယ့် Bitling ကို ရှာမယ်\n"
     "/start – Bot ကို စတင်အသုံးပြုမယ်\n"
     "/help – အသုံးပြုနည်း ပြန်ကြည့်မယ်\n\n"
     "ℹ️ ကိုယ့် Telegram username နဲ့ ရှာပေးတာဖြစ်လို့ ကိုယ့်အချက်အလက်ကိုပဲ ကြည့်လို့ရပါတယ်ဗျာ။\n\n"
@@ -474,6 +476,7 @@ def register(application: Application) -> None:
     application.add_handler(
         MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.PRIVATE, welcome)
     )
+    companions.register(application)
     # After every CommandHandler: only commands none of them took get here. Groups stay silent,
     # because a command there may be meant for another bot.
     application.add_handler(
