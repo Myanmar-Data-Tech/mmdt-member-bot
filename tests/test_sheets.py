@@ -84,6 +84,7 @@ def test_blank_and_garbage_dates_are_no_date_not_not_registered():
 # --- header problems ------------------------------------------------------
 @pytest.mark.parametrize("bad_header", [
     [h for h in HEADER if h != "expired_date"],
+    [h for h in HEADER if h != "joined_date"],
     [h for h in HEADER if h != "tele_name"],
     HEADER + ["tele_name"],       # duplicated column: ambiguous, refuse
     [],
@@ -95,10 +96,10 @@ def test_header_problems_are_unavailable_never_not_registered(bad_header):
 
 
 def test_columns_are_found_by_name_not_position():
-    header = ["mem_points", "status", "expired_date", "Tele Name".replace(" ", "_").upper(), "email"]
-    rows = [[7, "active", "30-Apr-2027", "moved_fake", "x@example.invalid"]]
+    header = ["mem_points", "status", "expired_date","joined_date", "Tele Name".replace(" ", "_").upper(), "email"]
+    rows = [[7, "active", "30-Apr-2027", "28-Dec-2025", "x@example.invalid"]]
     _, d = make(FakeSheetsSession(header=header, rows=rows))
-    assert lookup(d, "moved_fake") == Found(date(2027, 4, 30))
+    assert lookup(d, "moved_fake") == Found(date(2027, 4, 30), date(2025, 12, 28))
     assert asyncio.run(d.lookup_points("moved_fake")) == PointsFound(7.0)
 
 

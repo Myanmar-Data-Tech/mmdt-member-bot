@@ -104,9 +104,11 @@ def myanmar_today(now: Optional[datetime] = None) -> date:
     return (now or datetime.now(timezone.utc)).astimezone(MYANMAR_TIME).date()
 
 
-def _expiry_status(expires: date, today: date, buttons: bool) -> str:
+def _expiry_status(expires: date, joined: date, today: date, buttons: bool) -> str:
     """Plain-text expiry message; the last day itself still counts as a member day."""
     days_left = (expires - today).days
+    durations = (today - joined).days
+    
     shown = f"{expires:%d-%b-%Y}"
     renew_tip = RENEW_WITH_BUTTON_OR_POINTS if buttons else RENEW_WITH_POINTS
     if days_left < 0:
@@ -119,15 +121,15 @@ def _expiry_status(expires: date, today: date, buttons: bool) -> str:
             f"⏳ {days_left} ရက်ပဲ ကျန်ပါတော့တယ်။\n\n{renew_tip}"
         )
     return (
-        f"{EXPIRY_TITLE}\n\n✅ {shown} အထိ သက်တမ်းရှိပါတယ်။\n"
-        f"⏳ {days_left} ရက် ကျန်ပါသေးတယ်ဗျာ။"
+        f"{EXPIRY_TITLE}\n\n✅ သက်တမ်း {durations} ရက် ရှိပါတယ်။\n"
+        f"⏳ လက်ကျန် {days_left} ရက် ({shown}) ကျန်ပါသေးတယ်ဗျာ။"
     )
 
 
 def reply_for(result: Result, today: Optional[date] = None, buttons: bool = False) -> str:
     """Expiry reply text for a lookup result; `buttons` says if the two buttons are shown."""
     if isinstance(result, Found):
-        return _expiry_status(result.expires, today or myanmar_today(), buttons)
+        return _expiry_status(result.expires, result.joined, today or myanmar_today(), buttons)
     if isinstance(result, NotRegistered):
         return NOT_REGISTERED
     return CANNOT_CONFIRM  # NoDate and Ambiguous: do not guess
