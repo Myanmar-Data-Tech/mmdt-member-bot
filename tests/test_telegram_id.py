@@ -6,7 +6,8 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 import handlers
-from sheets import Found, HeaderError, MemberDirectory, NotRegistered, PointsFound, SheetsClient
+from sheets import (SHARED_SENDER_IDS, Found, HeaderError, MemberDirectory, NotRegistered, PointsFound,
+                    SheetsClient)
 from tests.fakes import GID, HEADER, ROWS, FakeSheetsSession
 
 OWNER, STRANGER = 42, 99
@@ -51,6 +52,20 @@ def test_a_row_without_username_and_id_answers_nobody():
     blank = ["" if value == "alice_fake" else value for value in ROWS[0]] + [""]
     d = make_directory(extra=[blank, ROWS[1] + [""]])  # not last: Sheets drops empty cells at the end
     assert asyncio.run(d.lookup(None, STRANGER)) == NotRegistered()
+
+
+@pytest.mark.parametrize("shared", sorted(SHARED_SENDER_IDS))
+def test_an_id_shared_by_many_senders_answers_nobody(shared):
+    d = make_directory(shared)
+    assert asyncio.run(d.lookup(None, shared)) == NotRegistered()
+    assert asyncio.run(d.lookup("alice_fake", OWNER)) == NotRegistered()
+
+
+@pytest.mark.parametrize("cell,warning", [
+    ("not an id", "1 tele_id cells are not valid IDs; those rows match nobody"), (OWNER, None), ("", None)])
+def test_invalid_ids_are_counted_in_the_log(caplog, cell, warning):
+    asyncio.run(make_directory(cell).lookup("bob_fake", STRANGER))
+    assert [r.getMessage() for r in caplog.records if r.levelname == "WARNING"] == ([warning] if warning else [])
 
 
 def test_duplicated_id_column_is_refused():

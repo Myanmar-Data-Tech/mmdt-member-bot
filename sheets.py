@@ -26,6 +26,9 @@ COL_USER = "tele_name"
 COL_EXPIRY = "expired_date"
 COL_POINTS = "mem_points"
 COL_ID = "tele_id"  # optional
+# Sender ids that are not one person: GroupAnonymousBot (anonymous admin), the channel bot
+# (a channel posting as itself) and Telegram's service account (linked-channel posts).
+SHARED_SENDER_IDS = frozenset({1087968824, 136817688, 777000})
 _WANTED = (COL_USER, COL_EXPIRY, COL_POINTS)
 _RETRY_STATUS = {429, 500, 502, 503, 504}
 
@@ -112,11 +115,12 @@ def normalize_username(value: Any) -> str:
 
 
 def parse_id(value: Any) -> Optional[int]:
-    """tele_id cell: None if blank, 0 (nobody's ID) if it is not a positive whole number."""
+    """tele_id cell: None if blank, 0 (nobody's ID) if it is not one person's ID."""
     if value is None or not str(value).strip():
         return None
     s = _text(value).strip()
-    return int(s) if s.isdecimal() else 0
+    n = int(s) if s.isdecimal() else 0
+    return 0 if n in SHARED_SENDER_IDS else n
 
 
 def _cell(rows: list[list[Any]], i: int) -> Any:
@@ -318,6 +322,9 @@ class SheetsClient:
             snapshot.setdefault(key, []).append(
                 (parse_date(_cell(expiries, i)), parse_points(_cell(points, i)))
             )
+        bad_ids = sum(parse_id(row[0]) == 0 for row in ids[0][1:] if row) if ids else 0
+        if bad_ids:
+            log.warning("%d tele_id cells are not valid IDs; those rows match nobody", bad_ids)
         if not snapshot:
             raise SourceUnavailable("sheet has no member rows")
         duration_ms = int((time.monotonic() - started) * 1000)

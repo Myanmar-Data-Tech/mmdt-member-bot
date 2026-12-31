@@ -39,7 +39,7 @@ How a sender is matched to a row:
 
 - **`tele_id` filled in**: only that Telegram ID matches. The username is ignored.
 - **`tele_id` empty**: the username matches. If the same username is on several rows and one has a `tele_id`, only that ID matches.
-- **`tele_id` not a valid ID** (such as `-` or `N/A`): nobody matches until it is fixed. Leave the cell empty when there is no ID.
+- **`tele_id` not a valid ID** (such as `-`, `N/A` or the ID of an anonymous group admin): nobody matches until it is fixed, and the log shows how many there are. Leave the cell empty when there is no ID.
 
 ## Quick start (local)
 

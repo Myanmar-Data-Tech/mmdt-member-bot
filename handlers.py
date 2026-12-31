@@ -37,13 +37,10 @@ from telegram.ext import (
 
 from config import DEFAULT_EVENTS_URL, optional_link
 from sheets import (Ambiguous, Found, NoDate, NoPoints, NotRegistered, PointsFound,
-                    PointsResult, Result, SourceUnavailable)
+                    PointsResult, Result, SHARED_SENDER_IDS, SourceUnavailable)
 
 log = logging.getLogger("mmdt_bot.handlers")
 
-# Sender ids that are not one person: GroupAnonymousBot (anonymous admin), the channel bot
-# (a channel posting as itself) and Telegram's service account (linked-channel posts).
-SHARED_SENDER_IDS = frozenset({1087968824, 136817688, 777000})
 REQUESTERS_KEPT = 5000  # newest group /start replies whose requester is remembered
 
 EXPIRY_CALLBACK = "expiry"
