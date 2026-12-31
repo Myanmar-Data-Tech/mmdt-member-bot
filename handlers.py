@@ -1,7 +1,8 @@
 """Telegram handlers. Two actions: "My expiry" (/expiry) and "My MMDT point" (/points), each as a
 command or a button. Replies contain only the asker's own date or points.
 /help is a fixed guide to the commands and never reads the Sheet. An unknown command in a
-direct message gets the same guide.
+direct message gets the same guide. /myid shows the sender's own Telegram ID, in a direct
+message only.
 
 Safety choices:
 - The username and ID used for the lookup always come from the Telegram sender
@@ -48,6 +49,7 @@ POINTS_CALLBACK = "points"
 
 # Link buttons on the private /start reply; the URLs come from settings (PROFILE_LOOKUP_URL,
 # WALKING_STEPS_URL) and a button is left out when its setting is empty or invalid.
+# The profile button is also on the private /myid reply.
 PROFILE_LOOKUP_LABEL = "🔍 Lookup/Update Profile"
 WALKING_STEPS_LABEL = "🚶 Fill Walking Steps"
 
@@ -84,11 +86,15 @@ HELP = (
     "🤖 MMDT Member Bot အသုံးပြုနည်း\n\n"
     "/expiry – Membership ကုန်ဆုံးမယ့်ရက် ကြည့်မယ်\n"
     "/points – ရရှိထားတဲ့ MMDT Points ကြည့်မယ်\n"
+    "/myid – ကိုယ့် Telegram ID ကြည့်မယ် (Bot ကို direct message ပို့ရပါမယ်)\n"
     "/start – Bot ကို စတင်အသုံးပြုမယ်\n"
     "/help – အသုံးပြုနည်း ပြန်ကြည့်မယ်\n\n"
     "ℹ️ ကိုယ့် Telegram username နဲ့ ရှာပေးတာဖြစ်လို့ ကိုယ့်အချက်အလက်ကိုပဲ ကြည့်လို့ရပါတယ်ဗျာ။\n\n"
     "❓ ရှာမတွေ့ရင် (သို့) username ပြောင်းထားရင် Admin Team ကို ဆက်သွယ်ပေးပါဗျာ။"
 )
+MY_ID = "🆔 သင့်ရဲ့ Telegram ID: <code>{}</code>"  # HTML: tapping the number copies it
+# Telegram makes the bot's @name tappable by itself.
+MY_ID_IN_PRIVATE = "🆔 Telegram ID ကြည့်ဖို့ @{} ကိုနှိပ်ပြီး /myid ကို direct message ပို့ပေးပါဗျာ။"
 # Shown above HELP in a direct message; what the member typed is never repeated back.
 UNKNOWN_COMMAND = "🤔 ဒီ command ကို ကျွန်တော် မသိသေးပါဘူးဗျာ။ အောက်က command တွေကို သုံးကြည့်ပေးပါဗျာ။"
 
@@ -319,6 +325,27 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     await message.reply_text(HELP, reply_markup=keyboard() if kind == "private" else None)
 
 
+async def myid_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """The sender's own ID, in a direct message only. Never reads the Sheet.
+
+    A group gets a pointer to the direct message instead: the ID stays out of the group, and an
+    anonymous admin's sender there is a shared ID, not their own.
+    """
+    message, user = update.message, update.effective_user
+    if message is None or user is None:
+        return
+    kind = _chat_kind(context, update.effective_chat)
+    if kind == "private":
+        url = optional_link(context.application.bot_data.get("profile_lookup_url", ""))
+        button = InlineKeyboardButton(PROFILE_LOOKUP_LABEL, url=url) if url else None
+        await message.reply_text(
+            MY_ID.format(user.id), parse_mode=ParseMode.HTML,
+            reply_markup=InlineKeyboardMarkup([[button]]) if button else None,
+        )
+    elif kind == "group":
+        await message.reply_text(MY_ID_IN_PRIVATE.format(context.bot.username))
+
+
 async def unknown_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Answer a mistyped command with the guide. Direct messages only, no Sheet lookup."""
     message = update.message
@@ -457,6 +484,7 @@ def register(application: Application) -> None:
     application.add_handler(TypeHandler(Update, guard_groups), group=-1)
     chats = filters.ChatType.PRIVATE | filters.ChatType.GROUPS
     application.add_handler(CommandHandler("help", help_command, filters=chats))
+    application.add_handler(CommandHandler("myid", myid_command, filters=chats))
     application.add_handler(CommandHandler("start", welcome, filters=chats))
     application.add_handler(CommandHandler("expiry", expiry_command, filters=chats))
     application.add_handler(CommandHandler("points", points_command, filters=chats))

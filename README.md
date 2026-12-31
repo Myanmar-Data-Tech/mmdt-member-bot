@@ -11,6 +11,8 @@ Two actions, in a direct message or in a registered private group:
 
 `/help` shows a short guide to the commands and when to contact the admin team. It works in the same chats, never reads the sheet, and anyone there can use it, even if they are not in the sheet. In a direct message, an unknown command such as `/point` gets the same guide; in groups the bot ignores it, because it may be meant for another bot.
 
+`/myid` shows the sender's own Telegram ID, for the `tele_id` column. It works only in a direct message, with the "Lookup/Update Profile" button below the reply; in a registered group the bot asks the sender, including an anonymous admin, to send it there. It never reads the sheet.
+
 For member data, the bot only ever replies with the asker's own `expired_date` or `mem_points`, never a name, email or status. Someone who is not in the sheet gets a "not registered" message.
 
 ## How it works
@@ -67,7 +69,7 @@ Environment variable names (see [.env.example](.env.example)):
 | `SHEET_GID` | `gid` of the members tab |
 | `ALLOWED_GROUP_IDS` | Comma-separated chat ids of registered groups, for example `-1001234567890,-1009876543210`. Required; a bad or empty value stops startup |
 | `EVENTS_URL` | Optional `https://` link shown under the My MMDT point reply. Defaults to the MMDT Events site when unset |
-| `PROFILE_LOOKUP_URL` | Optional `https://` link for the "Lookup/Update Profile" button on the private `/start` reply. The button is hidden when unset, or when the value is not `https://`, contains `@` or has spaces |
+| `PROFILE_LOOKUP_URL` | Optional `https://` link for the "Lookup/Update Profile" button on the private `/start` and `/myid` replies. The button is hidden when unset, or when the value is not `https://`, contains `@` or has spaces |
 | `WALKING_STEPS_URL` | Optional `https://` link for the "Fill Walking Steps" button on the private `/start` reply. Same rules as `PROFILE_LOOKUP_URL` |
 
 `PORT` is set by Cloud Run. `scripts/set_webhook.py` registers, inspects or removes the webhook by hand; the app never does.
