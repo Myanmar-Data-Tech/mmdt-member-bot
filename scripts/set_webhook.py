@@ -37,7 +37,7 @@ def main(argv: list[str]) -> None:
         sys.exit("TELEGRAM_BOT_TOKEN is not set")
 
     if argv[0] == "set":
-        secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
+        secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "").strip()
         if len(argv) != 2 or not argv[1].startswith("https://") or not secret:
             sys.exit("usage: set https://SERVICE_URL/telegram (and TELEGRAM_WEBHOOK_SECRET)")
         call(token, "setWebhook", {
