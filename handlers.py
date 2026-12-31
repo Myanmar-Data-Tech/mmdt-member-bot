@@ -131,6 +131,8 @@ def username_guide_keyboard(url: str) -> Optional[InlineKeyboardMarkup]:
     return InlineKeyboardMarkup([[
         InlineKeyboardButton(USERNAME_GUIDE_BUTTON_TEXT, url=url),
     ]])
+
+
 def start_keyboard(profile_lookup_url: str = "", walking_steps_url: str = "") -> InlineKeyboardMarkup:
     """keyboard() plus a row of link buttons; each link is shown only when its setting is valid."""
     rows = list(keyboard().inline_keyboard)
