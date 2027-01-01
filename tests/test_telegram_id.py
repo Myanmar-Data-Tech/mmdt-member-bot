@@ -26,6 +26,7 @@ def test_saved_id_is_checked_instead_of_the_username(cell):
     assert asyncio.run(d.lookup("renamed_fake", OWNER)) == FOUND
     assert asyncio.run(d.lookup(None, OWNER)) == FOUND
     assert asyncio.run(d.lookup_points(None, OWNER)) == PointsFound(19.0)
+    assert asyncio.run(d.lookup_points(None, OWNER)).expires == FOUND.expires  # == ignores the date
     assert asyncio.run(d.lookup("alice_fake", STRANGER)) == NotRegistered()
 
 

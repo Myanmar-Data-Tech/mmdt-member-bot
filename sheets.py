@@ -14,7 +14,7 @@ import math
 import random
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any, Callable, Optional
 
@@ -67,6 +67,11 @@ Result = Found | NotRegistered | NoDate | Ambiguous
 @dataclass(frozen=True)
 class PointsFound:
     points: float  # finite and >= 0
+    # The member's expiry date, for the pace line in the points reply. None when blank,
+    # unreadable or different across the member's rows. Left out of ==, so a result still
+    # equals PointsFound(points); an == check therefore cannot catch a wrong date, so
+    # tests check .expires directly.
+    expires: Optional[date] = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -395,19 +400,19 @@ class MemberDirectory:
             self._snapshot, self._at = snap, self._clock()
             return snap
 
-    async def _rows(
-        self, username: Optional[str], user_id: Optional[int], field: int
-    ) -> Optional[list]:
-        """The sender's values for one field (0 = date, 1 = points); None if not listed."""
+    async def _rows(self, username: Optional[str], user_id: Optional[int]) -> Optional[list]:
+        """The sender's (date, points) rows from one snapshot read; None if not listed.
+        The only place that decides which rows belong to the sender, for every command."""
         key = normalize_username(username)
         if not key and user_id is None:
             return None
         snap = await self._snapshot_now()
         rows = snap.get(user_id) or snap.get(key)
-        return [r[field] for r in rows] if rows else None
+        return list(rows) if rows else None
 
     async def lookup(self, username: Optional[str], user_id: Optional[int] = None) -> Result:
-        values = await self._rows(username, user_id, 0)
+        rows = await self._rows(username, user_id)
+        values = [expires for expires, _ in rows] if rows else None
         if values is None:
             return NotRegistered()
         if len(set(values)) > 1:
@@ -418,10 +423,15 @@ class MemberDirectory:
     async def lookup_points(
         self, username: Optional[str], user_id: Optional[int] = None
     ) -> PointsResult:
-        values = await self._rows(username, user_id, 1)
-        if values is None:
+        # One read, so the points and the date always come from the same refresh.
+        rows = await self._rows(username, user_id)
+        if not rows:
             return NotRegistered()
-        if len(set(values)) > 1:
-            log.warning("ambiguous member rows: count=%d", len(values))  # no identifiers
+        if len({points for _, points in rows}) > 1:
+            log.warning("ambiguous member rows: count=%d", len(rows))  # no identifiers
             return Ambiguous()
-        return NoPoints() if values[0] is None else PointsFound(values[0])
+        points = rows[0][1]
+        if points is None:
+            return NoPoints()
+        dates = {expires for expires, _ in rows}
+        return PointsFound(points, dates.pop() if len(dates) == 1 else None)

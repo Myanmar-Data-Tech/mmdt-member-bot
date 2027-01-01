@@ -175,7 +175,7 @@ No code change is needed; the sheet is configuration only.
 2. Open the new sheet → Share → add the runtime service account (`$RUNTIME_SA_EMAIL`) as **Viewer**. Untick "Notify", and do not turn on link sharing.
 3. Redeploy so Cloud Run picks up the variables: merging to `main` does it, or re-run the **Deploy to Cloud Run** workflow when only variables changed.
 
-Until the sheet is shared, users get "Sorry, we cannot check right now. Please try again later." (a 403 or 404 in the logs). The first row must have the headers listed above, including `mem_points`.
+Until the new sheet is shared, users get the bot's retry-later message (a 403 or 404 appears in the logs). A redeploy starts with an empty cache, so old-sheet results are not served. The bot serves cached results for up to 15 minutes only when a refresh fails on an instance that is already running. The first row must have the headers listed above, including `mem_points`.
 
 ## Local check with fake data
 

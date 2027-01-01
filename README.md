@@ -7,7 +7,7 @@ A Telegram bot for Myanmar Data Tech (MMDT) members. A member asks about their o
 Two actions, in a direct message or in a registered private group:
 
 - **My expiry** (`/expiry`): shows the member's own membership expiry date and the days left, counted by the Myanmar date. In the last 30 days the reply also points to `/points`; after the expiry date it points to the admin team.
-- **My MMDT point** (`/points`): shows the member's balance and a progress bar toward the 20-point renewal goal. Below the goal, the reply suggests ways to earn the remaining points. The message ends with a link to MMDT Events. In a direct message, the My expiry and My MMDT point buttons stay available below the reply.
+- **My MMDT point** (`/points`): shows the member's balance and a progress bar toward the 20-point renewal goal. Below the goal, the reply suggests ways to earn the remaining points. While the membership is still valid, it also shows a **pace**: how often to attend an event to reach the goal before the membership expires, for example "1 event every 2 weeks" or "2 events a week", with the weeks left above it (see [Points pace](#points-pace)). The message ends with a link to MMDT Events. In a direct message, the My expiry and My MMDT point buttons stay available below the reply.
 
 `/help` shows a short guide to the commands and when to contact the admin team. It works in the same chats, never reads the sheet, and anyone there can use it, even if they are not in the sheet. In a direct message, an unknown command such as `/point` gets the same guide; in groups the bot ignores it, because it may be meant for another bot.
 
@@ -42,6 +42,10 @@ How a sender is matched to a row:
 - **`tele_id` filled in**: only that Telegram ID matches. The username is ignored.
 - **`tele_id` empty**: the username matches. If the same username is on several rows and one has a `tele_id`, only that ID matches.
 - **`tele_id` not a valid ID** (such as `-`, `N/A` or the ID of an anonymous group admin): nobody matches until it is fixed, and the log shows how many there are. Leave the cell empty when there is no ID.
+
+### Points pace
+
+Below the goal, `/points` also shows the weeks left and how often to attend an event to reach 20 points before expiry, using only `mem_points` and `expired_date`. The pace is rounded so that following it never falls short; above 4 events a week it adds a note that it may be hard to reach in time. No pace is shown at or above the goal, after expiry, or without a clear date.
 
 ## Quick start (local)
 
