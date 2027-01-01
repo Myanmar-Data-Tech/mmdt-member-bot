@@ -107,6 +107,17 @@ def test_lookup_points_carries_the_members_expiry():
     assert asyncio.run(d.lookup_points("carol_fake")).expires is None  # blank date
 
 
+def test_expiry_and_points_share_one_member_match(monkeypatch):
+    # Both commands must ask _rows who the sender is, so a change there (e.g. matching by
+    # Telegram ID) locks /points the same way as /expiry.
+    d = directory()
+    async def nobody(username):
+        return None
+    monkeypatch.setattr(d, "_rows", nobody)
+    assert type(asyncio.run(d.lookup("alice_fake"))).__name__ == "NotRegistered"
+    assert type(asyncio.run(d.lookup_points("alice_fake"))).__name__ == "NotRegistered"
+
+
 def test_points_command_shows_pace_without_the_date():
     update = command_update(-1001, "supergroup", "alice_fake")  # 19 points, expires 30-Apr-2027
     asyncio.run(handlers.points_command(update, make_ctx()))

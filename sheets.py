@@ -368,16 +368,18 @@ class MemberDirectory:
             self._snapshot, self._at = snap, self._clock()
             return snap
 
-    async def _rows(self, username: Optional[str], field: int) -> Optional[list]:
-        """The sender's values for one field (0 = date, 1 = points); None if not listed."""
+    async def _rows(self, username: Optional[str]) -> Optional[list]:
+        """The sender's (date, points) rows from one snapshot read; None if not listed.
+        The only place that decides which rows belong to the sender, for every command."""
         key = normalize_username(username)
         if not key:
             return None
         rows = (await self._snapshot_now()).get(key)
-        return [r[field] for r in rows] if rows else None
+        return list(rows) if rows else None
 
     async def lookup(self, username: Optional[str]) -> Result:
-        values = await self._rows(username, 0)
+        rows = await self._rows(username)
+        values = [expires for expires, _ in rows] if rows else None
         if values is None:
             return NotRegistered()
         if len(set(values)) > 1:
@@ -386,9 +388,8 @@ class MemberDirectory:
         return NoDate() if values[0] is None else Found(values[0])
 
     async def lookup_points(self, username: Optional[str]) -> PointsResult:
-        key = normalize_username(username)
-        # One snapshot read, so the points and the date always come from the same refresh.
-        rows = (await self._snapshot_now()).get(key) if key else None  # (date, points) pairs
+        # One read, so the points and the date always come from the same refresh.
+        rows = await self._rows(username)
         if not rows:
             return NotRegistered()
         if len({points for _, points in rows}) > 1:
