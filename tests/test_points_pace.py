@@ -111,7 +111,7 @@ def test_expiry_and_points_share_one_member_match(monkeypatch):
     # Both commands must ask _rows who the sender is, so a change there (e.g. matching by
     # Telegram ID) locks /points the same way as /expiry.
     d = directory()
-    async def nobody(username):
+    async def nobody(username, user_id):
         return None
     monkeypatch.setattr(d, "_rows", nobody)
     assert type(asyncio.run(d.lookup("alice_fake"))).__name__ == "NotRegistered"

@@ -11,7 +11,9 @@ Two actions, in a direct message or in a registered private group:
 
 `/help` shows a short guide to the commands and when to contact the admin team. It works in the same chats, never reads the sheet, and anyone there can use it, even if they are not in the sheet. In a direct message, an unknown command such as `/point` gets the same guide; in groups the bot ignores it, because it may be meant for another bot.
 
-For member data, the bot only ever replies with the asker's own `expired_date` or `mem_points`, never a name, email or status. A username that is not in the sheet gets a "not registered" message.
+`/myid` shows the sender's own Telegram ID, for the `tele_id` column. It works only in a direct message, with the "Lookup/Update Profile" button below the reply; in a registered group the bot asks the sender, including an anonymous admin, to send it there. It never reads the sheet.
+
+For member data, the bot only ever replies with the asker's own `expired_date` or `mem_points`, never a name, email or status. Someone who is not in the sheet gets a "not registered" message.
 
 ## How it works
 
@@ -21,11 +23,11 @@ Telegram  --webhook-->  Starlette app (app.py) on Cloud Run  --read-only-->  Goo
 
 - Telegram sends updates to a webhook; the request is authenticated by a secret header (`TELEGRAM_WEBHOOK_SECRET`).
 - The app reads the members sheet with Application Default Credentials and the `spreadsheets.readonly` scope (no key files). Results are cached for 60 s, and stale data is served for up to 15 min if the sheet is unreachable.
-- **Who may ask** is decided only by the sheet: the sender's Telegram username (case-insensitive, without `@`) must appear in the `tele_name` column. The bot does not check group membership and needs no admin rights in groups.
+- **Who may ask** is decided only by the sheet: the sender's Telegram username (case-insensitive, without `@`) must appear in the `tele_name` column, or their Telegram ID in the optional `tele_id` column (see [Sheet layout](#sheet-layout)). The bot does not check group membership and needs no admin rights in groups.
 - **Registered groups**: the bot answers in groups listed in `ALLOWED_GROUP_IDS` and leaves any group that is not listed.
 - **Group buttons**: the buttons on the group `/start` reply only work for the member who sent `/start`. Anyone else who taps them gets a private pop-up telling them to run `/start`, `/expiry` or `/points` themselves; nothing is looked up or posted in the group. Direct messages are not affected.
 - **Logging**: logs are written to `stdout` as single-line JSON with Cloud Run's `severity` field (`INFO`, `WARNING`, `ERROR`) and never contain usernames, chat ids, dates, points or tokens.
-- Accepted risk: a person who takes over a former member's `@username`, or who is still listed in the sheet after leaving the group, can still read that row's expiry date and points (those two values only). The admin team keeps the sheet correct.
+- Accepted risk, for rows without a `tele_id`: a person who takes over a former member's `@username`, or who is still listed in the sheet after leaving the group, can still read that row's expiry date and points (those two values only). The admin team keeps the sheet correct.
 
 ### Sheet layout
 
@@ -33,7 +35,13 @@ The first row of the tab must contain these headers (order is free; columns are 
 
 `id | full_name | email | cohort_id | tele_name | country | first_joined_date | latest_renew_date | expired_date | status | mem_points`
 
-The bot reads only the header row plus `tele_name`, `expired_date` and `mem_points`. `expired_date` is text such as `10-Mar-2025` (real date cells also work). `mem_points` is a number such as `19.0` or `1.5`; empty, non-numeric or negative values count as "no points". If a username appears on several rows with different values, the bot asks the member to contact the admin team. A missing or duplicated required header makes the bot answer "try again later".
+An optional `tele_id` column holds each member's numeric Telegram ID. An admin fills it in by hand, after confirming with the member through a known contact: a wrong ID locks the member out and shows their row to the other account. The bot reads only the header row plus `tele_name`, `expired_date`, `mem_points` and `tele_id`. `expired_date` is text such as `10-Mar-2025` (real date cells also work). `mem_points` is a number such as `19.0` or `1.5`; empty, non-numeric or negative values count as "no points". If a username appears on several rows with different values, the bot asks the member to contact the admin team. A missing or duplicated required header makes the bot answer "try again later".
+
+How a sender is matched to a row:
+
+- **`tele_id` filled in**: only that Telegram ID matches. The username is ignored.
+- **`tele_id` empty**: the username matches. If the same username is on several rows and one has a `tele_id`, only that ID matches.
+- **`tele_id` not a valid ID** (such as `-`, `N/A` or the ID of an anonymous group admin): nobody matches until it is fixed, and the log shows how many there are. Leave the cell empty when there is no ID.
 
 ### Points pace
 
@@ -65,7 +73,7 @@ Environment variable names (see [.env.example](.env.example)):
 | `SHEET_GID` | `gid` of the members tab |
 | `ALLOWED_GROUP_IDS` | Comma-separated chat ids of registered groups, for example `-1001234567890,-1009876543210`. Required; a bad or empty value stops startup |
 | `EVENTS_URL` | Optional `https://` link shown under the My MMDT point reply. Defaults to the MMDT Events site when unset |
-| `PROFILE_LOOKUP_URL` | Optional `https://` link for the "Lookup/Update Profile" button on the private `/start` reply. The button is hidden when unset, or when the value is not `https://`, contains `@` or has spaces |
+| `PROFILE_LOOKUP_URL` | Optional `https://` link for the "Lookup/Update Profile" button on the private `/start` and `/myid` replies. The button is hidden when unset, or when the value is not `https://`, contains `@` or has spaces |
 | `WALKING_STEPS_URL` | Optional `https://` link for the "Fill Walking Steps" button on the private `/start` reply. Same rules as `PROFILE_LOOKUP_URL` |
 
 `PORT` is set by Cloud Run. `scripts/set_webhook.py` registers, inspects or removes the webhook by hand; the app never does.

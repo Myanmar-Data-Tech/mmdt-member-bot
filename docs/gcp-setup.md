@@ -6,16 +6,16 @@ What this deploys: one Cloud Run service (webhook), one runtime service account 
 
 Sharing the file to the service account as Viewer exposes **every tab and column** (names, emails, status) to anything that runs as that account. The bot's code mitigates this but cannot remove it:
 
-- it requests only the header row and the `tele_name`, `expired_date` and `mem_points` columns, found by header name, for the one tab (resolved from the gid);
-- it keeps only username → (date, points) in memory and never returns or logs other columns, usernames, dates or points.
+- it requests only the header row and the `tele_name`, `expired_date`, `mem_points` and optional `tele_id` columns, found by header name, for the one tab (resolved from the gid);
+- it keeps only Telegram ID or username → (date, points) in memory and never returns or logs other columns, usernames, dates or points.
 
-The expected header row is `id | full_name | email | cohort_id | tele_name | country | first_joined_date | latest_renew_date | expired_date | status | mem_points` (order is free; names must match, each exactly once).
+The expected header row is `id | full_name | email | cohort_id | tele_name | country | first_joined_date | latest_renew_date | expired_date | status | mem_points` (order is free; names must match, each exactly once). An optional `tele_id` column, at most once, holds each member's numeric Telegram ID.
 
 Anyone who can push to `main` can change that code or read the secrets, so treat write access to this repo as access to the member data. The safer alternative (a separate bot-only sheet fed by `IMPORTRANGE`) was declined for this release; it is a small change later.
 
 ## Accepted risk: access is by username in the Sheet
 
-Who may ask is decided only by the sender's Telegram username in the `tele_name` column, not by group membership (so the bot needs no admin rights). Therefore a person who takes over a former member's @username, or a person still listed in the Sheet who has left the group, can still read that row's expiry date and points (those two values only, never a name, email or status). The admin team keeps the Sheet correct.
+Who may ask is decided only by the sender's Telegram username in the `tele_name` column, not by group membership (so the bot needs no admin rights). A row with a `tele_id` answers only that Telegram account. For rows without one, a person who takes over a former member's @username, or a person still listed in the Sheet who has left the group, can still read that row's expiry date and points (those two values only, never a name, email or status). The admin team keeps the Sheet correct.
 
 ## Values used below
 
@@ -141,7 +141,7 @@ export ALLOWED_GROUP_IDS=-1001234567890   # comma-separated chat ids of the regi
     | `SHEET_ID` / `SHEET_GID` | values above (Actions **variables**, not secrets; see "Switching to a new sheet") |
     | `ALLOWED_GROUP_IDS` | comma-separated ids of the registered private groups, e.g. `-1001234567890,-1009876543210` (required; the service will not start without it). Get an id by opening the group in web.telegram.org: `#-1234567890` in the URL means `-1001234567890`. Not secret. |
     | `EVENTS_URL` | Optional. An `https://` link shown under the My MMDT point reply; leave it unset to use the built-in default. It must not contain `@`. A value that is not `https://` stops the new revision from starting, so the deploy fails and the old revision keeps running. |
-    | `PROFILE_LOOKUP_URL` | Optional. An `https://` link for the "Lookup/Update Profile" button on the private `/start` reply; leave it unset to hide the button. It must not contain `@` or spaces. Unlike `EVENTS_URL`, an invalid value does not stop startup: the button is just hidden. |
+    | `PROFILE_LOOKUP_URL` | Optional. An `https://` link for the "Lookup/Update Profile" button on the private `/start` and `/myid` replies; leave it unset to hide the button. It must not contain `@` or spaces. Unlike `EVENTS_URL`, an invalid value does not stop startup: the button is just hidden. |
     | `WALKING_STEPS_URL` | Optional. An `https://` link for the "Fill Walking Steps" button on the private `/start` reply; same rules as `PROFILE_LOOKUP_URL`. |
 
     After adding a group: add the bot to it as a normal member (**no admin rights needed**; the bot never asks Telegram who is in a group), update this variable, redeploy, and re-run `set_webhook.py set` (step 15's command) so `my_chat_member` updates are delivered. The bot leaves any group not in the list.
@@ -163,7 +163,7 @@ export ALLOWED_GROUP_IDS=-1001234567890   # comma-separated chat ids of the regi
     TELEGRAM_WEBHOOK_SECRET="$(gcloud secrets versions access latest --secret=telegram-webhook-secret)" \
       python scripts/set_webhook.py set "$URL/telegram"
     ```
-    The script prints no secrets: `url set: True`, pending updates, last error. Pending updates drain within seconds (Telegram holds them up to 24 h; none are dropped). Then smoke test with your own account: `/start`, tap **My expiry** and **My MMDT point** (and `/expiry` and `/points` in a registered group: no admin rights are needed, and a listed user gets the answer as a reply); a username not in the Sheet, or an account without a Telegram username, gets the "not registered" message, in a group and in DM; `curl -i -X POST "$URL/telegram"` returns 403.
+    The script prints no secrets: `url set: True`, pending updates, last error. Pending updates drain within seconds (Telegram holds them up to 24 h; none are dropped). Then smoke test with your own account: `/start`, tap **My expiry** and **My MMDT point** (and `/expiry` and `/points` in a registered group: no admin rights are needed, and a listed user gets the answer as a reply); an account whose username and ID are not in the Sheet gets the "not registered" message, in a group and in DM; `curl -i -X POST "$URL/telegram"` returns 403.
 
 16. **Bad revision?** Send traffic back to the previous one: `gcloud run services update-traffic "$SERVICE" --region "$REGION" --to-revisions=PREVIOUS_REVISION=100`.
 
