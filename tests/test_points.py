@@ -78,6 +78,11 @@ CASES = [  # (username, expected balance or error message)
 ]
 
 
+def without_pace(text):
+    """The reply with the pace block (deadline + pace lines) removed."""
+    return "\n\n".join(p for p in text.split("\n\n") if not p.startswith("📅 သက်တမ်းကုန်ဖို့"))
+
+
 def assert_points_response(sent, expected, private):
     text = sent.args[0]
     markup = sent.kwargs.get("reply_markup")
@@ -85,7 +90,8 @@ def assert_points_response(sent, expected, private):
     if isinstance(expected, str):
         assert text == expected
         return
-    assert text == points_reply_for(PointsFound(expected))
+    # Members with a future expiry also get the pace lines; everything else is unchanged.
+    assert without_pace(text) == points_reply_for(PointsFound(expected))
     assert sent.kwargs["parse_mode"] == "HTML"
     assert sent.kwargs["link_preview_options"].is_disabled is True
     assert "disable_web_page_preview" not in sent.kwargs

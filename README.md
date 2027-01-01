@@ -7,7 +7,7 @@ A Telegram bot for Myanmar Data Tech (MMDT) members. A member asks about their o
 Two actions, in a direct message or in a registered private group:
 
 - **My expiry** (`/expiry`): shows the member's own membership expiry date and the days left, counted by the Myanmar date. In the last 30 days the reply also points to `/points`; after the expiry date it points to the admin team.
-- **My MMDT point** (`/points`): shows the member's balance and a progress bar toward the 20-point renewal goal. Below the goal, the reply suggests ways to earn the remaining points. The message ends with a link to MMDT Events. In a direct message, the My expiry and My MMDT point buttons stay available below the reply.
+- **My MMDT point** (`/points`): shows the member's balance and a progress bar toward the 20-point renewal goal. Below the goal, the reply suggests ways to earn the remaining points. While the membership is still valid, it also shows a **pace**: how often to attend an event to reach the goal before the membership expires, for example "1 event every 2 weeks" or "2 events a week", with the weeks left above it (see [Points pace](#points-pace)). The message ends with a link to MMDT Events. In a direct message, the My expiry and My MMDT point buttons stay available below the reply.
 
 `/help` shows a short guide to the commands and when to contact the admin team. It works in the same chats, never reads the sheet, and anyone there can use it, even if they are not in the sheet. In a direct message, an unknown command such as `/point` gets the same guide; in groups the bot ignores it, because it may be meant for another bot.
 
@@ -34,6 +34,10 @@ The first row of the tab must contain these headers (order is free; columns are 
 `id | full_name | email | cohort_id | tele_name | country | first_joined_date | latest_renew_date | expired_date | status | mem_points`
 
 The bot reads only the header row plus `tele_name`, `expired_date` and `mem_points`. `expired_date` is text such as `10-Mar-2025` (real date cells also work). `mem_points` is a number such as `19.0` or `1.5`; empty, non-numeric or negative values count as "no points". If a username appears on several rows with different values, the bot asks the member to contact the admin team. A missing or duplicated required header makes the bot answer "try again later".
+
+### Points pace
+
+Below the goal, `/points` also shows the weeks left and how often to attend an event to reach 20 points before expiry, using only `mem_points` and `expired_date`. The pace is rounded so that following it never falls short; above 4 events a week it adds a note that it may be hard to reach in time. No pace is shown at or above the goal, after expiry, or without a clear date.
 
 ## Quick start (local)
 
