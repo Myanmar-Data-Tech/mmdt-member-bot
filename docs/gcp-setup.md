@@ -141,6 +141,8 @@ export ALLOWED_GROUP_IDS=-1001234567890   # comma-separated chat ids of the regi
     | `SHEET_ID` / `SHEET_GID` | values above (Actions **variables**, not secrets; see "Switching to a new sheet") |
     | `ALLOWED_GROUP_IDS` | comma-separated ids of the registered private groups, e.g. `-1001234567890,-1009876543210` (required; the service will not start without it). Get an id by opening the group in web.telegram.org: `#-1234567890` in the URL means `-1001234567890`. Not secret. |
     | `EVENTS_URL` | Optional. An `https://` link shown under the My MMDT point reply; leave it unset to use the built-in default. It must not contain `@`. A value that is not `https://` stops the new revision from starting, so the deploy fails and the old revision keeps running. |
+    | `USERNAME_CHANGE_URL` | Optional. An `https://` URL of the Google Form for username-change requests; leave it unset to hide the button. It must not contain `@`. Not secret. |
+    | `USERNAME_GUIDE_URL` | Optional. An `https://` link to the guide shown when a user has not set a Telegram username; leave it unset to hide the button. It must not contain `@`. Not secret. |
     | `PROFILE_LOOKUP_URL` | Optional. An `https://` link for the "Lookup/Update Profile" button on the private `/start` reply; leave it unset to hide the button. It must not contain `@` or spaces. Unlike `EVENTS_URL`, an invalid value does not stop startup: the button is just hidden. |
     | `WALKING_STEPS_URL` | Optional. An `https://` link for the "Fill Walking Steps" button on the private `/start` reply; same rules as `PROFILE_LOOKUP_URL`. |
 
@@ -163,7 +165,7 @@ export ALLOWED_GROUP_IDS=-1001234567890   # comma-separated chat ids of the regi
     TELEGRAM_WEBHOOK_SECRET="$(gcloud secrets versions access latest --secret=telegram-webhook-secret)" \
       python scripts/set_webhook.py set "$URL/telegram"
     ```
-    The script prints no secrets: `url set: True`, pending updates, last error. Pending updates drain within seconds (Telegram holds them up to 24 h; none are dropped). Then smoke test with your own account: `/start`, tap **My expiry** and **My MMDT point** (and `/expiry` and `/points` in a registered group: no admin rights are needed, and a listed user gets the answer as a reply); a username not in the Sheet, or an account without a Telegram username, gets the "not registered" message, in a group and in DM; `curl -i -X POST "$URL/telegram"` returns 403.
+    The script prints no secrets: `url set: True`, pending updates, last error. Pending updates drain within seconds (Telegram holds them up to 24 h; none are dropped). Then smoke test with your own account: `/start`, tap **My expiry** and **My MMDT point** (and `/expiry` and `/points` in a registered group: no admin rights are needed, and a listed user gets the answer as a reply); an account without a Telegram username gets the missing-username message, and a username not in the Sheet gets the "not registered" message (with the form button if `USERNAME_CHANGE_URL` is set), in a group and in DM; `curl -i -X POST "$URL/telegram"` returns 403.
 
 16. **Bad revision?** Send traffic back to the previous one: `gcloud run services update-traffic "$SERVICE" --region "$REGION" --to-revisions=PREVIOUS_REVISION=100`.
 

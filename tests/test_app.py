@@ -149,6 +149,8 @@ def _required_env(monkeypatch):
                  "SHEET_ID": "s", "SHEET_GID": "1", "ALLOWED_GROUP_IDS": "-1001"}.items():
         monkeypatch.setenv(k, v)
     monkeypatch.delenv("EVENTS_URL", raising=False)
+    monkeypatch.delenv("USERNAME_CHANGE_URL", raising=False)
+    monkeypatch.delenv("USERNAME_GUIDE_URL", raising=False)
 
 
 def test_events_url_defaults_and_can_be_overridden(monkeypatch):
@@ -165,3 +167,65 @@ def test_events_url_must_be_https(monkeypatch):
     monkeypatch.setenv("EVENTS_URL", "http://events.example.test/")
     with pytest.raises(RuntimeError, match="EVENTS_URL"):
         Settings.from_env()
+
+
+@pytest.mark.parametrize("env_var", ["USERNAME_CHANGE_URL", "USERNAME_GUIDE_URL"])
+@pytest.mark.parametrize("invalid_url", [
+    "http://example.com/form",
+    "https://",
+    "not-a-url",
+    "https://user@example.com/form",
+    "https://user:pass@example.com/form",
+    "https://@example.com/form",
+    "https://example.com/@path",
+    "https://example.com:abc/form",
+    "https://example.com:0/form",
+    "https://example.com:70000/form",
+    "https://example.com:-1/form",
+])
+def test_optional_https_urls_reject_invalid_values(monkeypatch, env_var, invalid_url):
+    _required_env(monkeypatch)
+    monkeypatch.setenv(env_var, invalid_url)
+    with pytest.raises(RuntimeError, match=env_var):
+        Settings.from_env()
+
+
+def test_username_change_url_defaults_and_can_be_overridden(monkeypatch):
+    _required_env(monkeypatch)
+    assert Settings.from_env().username_change_url == ""
+    monkeypatch.setenv("USERNAME_CHANGE_URL", "")
+    assert Settings.from_env().username_change_url == ""
+    monkeypatch.setenv(
+        "USERNAME_CHANGE_URL",
+        " https://docs.google.com:8443/forms/d/e/test/viewform ",
+    )
+    assert (
+        Settings.from_env().username_change_url
+        == "https://docs.google.com:8443/forms/d/e/test/viewform"
+    )
+
+
+def test_username_guide_url_defaults_and_can_be_overridden(monkeypatch):
+    _required_env(monkeypatch)
+    assert Settings.from_env().username_guide_url == ""
+    monkeypatch.setenv("USERNAME_GUIDE_URL", "")
+    assert Settings.from_env().username_guide_url == ""
+    monkeypatch.setenv("USERNAME_GUIDE_URL", " https://guide.example.test/telegram ")
+    assert Settings.from_env().username_guide_url == "https://guide.example.test/telegram"
+
+
+def test_create_app_stores_username_urls_in_bot_data():
+    form_url = "https://docs.google.com/forms/d/e/test/viewform"
+    guide_url = "https://guide.example.test/telegram"
+    fake = FakeApplication()
+    settings = Settings(
+        "1:fake",
+        SECRET,
+        "S",
+        1,
+        username_change_url=form_url,
+        username_guide_url=guide_url,
+    )
+    app_module.create_app(settings, application=fake, directory=object())
+    assert fake.bot_data["username_change_url"] == form_url
+    assert fake.bot_data["username_guide_url"] == guide_url

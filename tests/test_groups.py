@@ -9,7 +9,7 @@ from telegram.ext import ApplicationHandlerStop
 
 import handlers
 from config import Settings, parse_group_ids
-from handlers import NOT_REGISTERED, TRY_LATER
+from handlers import NOT_REGISTERED, TRY_LATER, NO_USERNAME
 from sheets import MemberDirectory, SheetsClient, SourceUnavailable
 from tests.fakes import ALICE_EXPIRY_TEXT, GID, FakeSheetsSession
 
@@ -96,12 +96,12 @@ def test_unlisted_user_in_dm_gets_not_registered():
 
 
 @pytest.mark.parametrize("chat_id,chat_type", [(G1, "supergroup"), (USER, "private")])
-def test_user_without_username_gets_not_registered_without_lookup(chat_id, chat_type):
+def test_user_without_username_gets_no_username_without_lookup(chat_id, chat_type):
     d = Mock()
     d.lookup = AsyncMock()
     update = message_update(chat_id, chat_type, username=None)
     run(handlers.expiry_command(update, make_ctx(dir_=d)))
-    assert replied(update) == NOT_REGISTERED
+    assert replied(update) == NO_USERNAME
     d.lookup.assert_not_called()
 
 

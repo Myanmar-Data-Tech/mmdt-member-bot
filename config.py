@@ -5,7 +5,7 @@ import os
 import re
 import logging
 from dataclasses import dataclass
-from urllib.parse import urlsplit
+from urllib.parse import urlparse, urlsplit
 
 log = logging.getLogger("mmdt_bot.config")
 
@@ -46,6 +46,8 @@ class Settings:
     stale_max: float = 900.0  # seconds a stale snapshot may be served if refresh fails
     max_body_bytes: int = 64 * 1024
     events_url: str = DEFAULT_EVENTS_URL  # link shown under the points reply
+    username_change_url: str = ""
+    username_guide_url: str = ""
     profile_lookup_url: str = ""  # optional /start button; "" hides it
     walking_steps_url: str = ""  # optional /start button; "" hides it
 
@@ -69,6 +71,12 @@ class Settings:
         events_url = os.environ.get("EVENTS_URL", "").strip() or DEFAULT_EVENTS_URL
         if not events_url.startswith("https://"):
             raise RuntimeError("EVENTS_URL must be an https:// link")
+        username_change_url = os.environ.get("USERNAME_CHANGE_URL", "").strip()
+        if username_change_url:
+            _validate_https_url("USERNAME_CHANGE_URL", username_change_url)
+        username_guide_url = os.environ.get("USERNAME_GUIDE_URL", "").strip()
+        if username_guide_url:
+            _validate_https_url("USERNAME_GUIDE_URL", username_guide_url)
         return cls(
             bot_token=os.environ["TELEGRAM_BOT_TOKEN"].strip(),
             webhook_secret=secret,
@@ -76,6 +84,8 @@ class Settings:
             sheet_gid=gid,
             allowed_group_ids=parse_group_ids(os.environ["ALLOWED_GROUP_IDS"]),
             events_url=events_url,
+            username_change_url=username_change_url,
+            username_guide_url=username_guide_url,
             profile_lookup_url=_link_setting("PROFILE_LOOKUP_URL"),
             walking_steps_url=_link_setting("WALKING_STEPS_URL"),
         )
@@ -105,3 +115,19 @@ def parse_group_ids(raw: str) -> tuple:
     if not ids or len(set(ids)) != len(ids):
         raise RuntimeError("ALLOWED_GROUP_IDS must be non-empty and contain no duplicates")
     return ids
+
+
+def _validate_https_url(name: str, url: str) -> str:
+    """Validate an https:// URL: require a host, reject credentials, and check any port."""
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise RuntimeError(f"{name} must be a valid https:// URL")
+    if "@" in url or parsed.username is not None or parsed.password is not None:
+        raise RuntimeError(f"{name} must not contain '@'")
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise RuntimeError(f"{name} has an invalid port") from exc
+    if port is not None and not (1 <= port <= 65535):
+        raise RuntimeError(f"{name} has an invalid port")
+    return url

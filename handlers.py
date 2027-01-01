@@ -58,7 +58,16 @@ WALKING_STEPS_LABEL = "🚶 Fill Walking Steps"
 CANNOT_CONFIRM_POINTS = "Member Point ရှာမတွေ့ပါဘူးဗျာ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
 NO_POINTS = "Member Point ရှာမတွေ့ပါဘူးဗျာ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
 WELCOME = "MMDT Member Bot လေးကနေကြိုဆိုပါတယ်။ နေကောင်းကျန်းမာရဲ့လားဗျာ။"
-NOT_REGISTERED = "သင့်ရဲ့ telegram account နဲ့ membership ရှာလို့မတွေ့ပါဘူးဗျာ။Telegram Name Change ထားတာဆိုရင်တော့ပြောင်းတဲ့ Request တင်ရပါတယ်ဗျာ။ တင်ပြီးသားစစ်မရတာဆိုရင်တော့  Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
+NOT_REGISTERED = (
+    "သင့် Telegram Account နဲ့ Membership ရှာလို့မတွေ့ပါဘူးဗျာ။ "
+    "Username ပြောင်းထားတာဆိုရင် Request တင်ပေးပါဗျာ။ "
+    "Request တင်ပြီးသားဖြစ်ပေမယ့် စစ်လို့မရသေးရင် Admin Team ကို ဆက်သွယ်ပေးပါဗျာ။"
+)
+NO_USERNAME = (
+    "သင့် Telegram Account မှာ Username မသတ်မှတ်ရသေးပါဘူးဗျာ။ "
+    "Username သတ်မှတ်နည်းကို Community Guide မှာ ကြည့်ရှုပေးပါ။"
+)
+
 CANNOT_CONFIRM = "သင့် membership အတွက် expiry date ကိုမတွေ့လို့ပါဗျာ ။ Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
 EXPIRY_TITLE = "📅 သင့်ရဲ့ MMDT Membership"
 # Where to see points. /points comes early: further along, phones can wrap it after the slash.
@@ -83,6 +92,8 @@ MAX_EVENTS_PER_WEEK = 4
 HARD_TO_REACH = "အချိန်မီဖို့ ခက်နိုင်ပါတယ်ဗျာ။"
 REWARD_NOTE = "💡 ရရှိနိုင်တဲ့ ပွိုင့်တွေက Event အလိုက် ကွာခြားနိုင်ပါတယ်။"
 EVENTS_LINK_TEXT = "📅 MMDT Events တွေ ကြည့်မယ်"
+USERNAME_CHANGE_BUTTON_TEXT = "📝 Username ပြောင်းရန် Request တင်မယ်"
+USERNAME_GUIDE_BUTTON_TEXT = "📘 Telegram Username သတ်မှတ်နည်း"
 # Private pop-up for a member who taps a button on another member's group /start reply.
 BUTTON_NOT_YOURS = "ဒီခလုတ်က တခြားသူရဲ့ /start အတွက်ပါဗျာ။ ကိုယ်တိုင်စစ်ချင်ရင် /start (သို့) /expiry, /points ကိုရိုက်ပေးပါဗျာ။"
 TRY_LATER = "ကျွန်တော်နည်းနည်းအယ်ရာတက်နေလို့ ခနစောင့်ပြီးပြန်မေးပေးပါဗျာ။"
@@ -105,6 +116,24 @@ def keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([[
         InlineKeyboardButton("📅 My expiry", callback_data=EXPIRY_CALLBACK),
         InlineKeyboardButton("⭐ My MMDT point", callback_data=POINTS_CALLBACK),
+    ]])
+
+
+def username_change_keyboard(url: str) -> Optional[InlineKeyboardMarkup]:
+    """Single external-link button to the username-change form, or None if unconfigured."""
+    if not url:
+        return None
+    return InlineKeyboardMarkup([[
+        InlineKeyboardButton(USERNAME_CHANGE_BUTTON_TEXT, url=url),
+    ]])
+
+
+def username_guide_keyboard(url: str) -> Optional[InlineKeyboardMarkup]:
+    """Single external-link button to the guide for setting a Telegram username."""
+    if not url:
+        return None
+    return InlineKeyboardMarkup([[
+        InlineKeyboardButton(USERNAME_GUIDE_BUTTON_TEXT, url=url),
     ]])
 
 
@@ -318,7 +347,10 @@ async def _lookup_reply(
         return None
     options: dict = {"reply_markup": keyboard() if kind == "private" else None}
     if not user.username:
-        return NOT_REGISTERED, options
+        guide_url = context.application.bot_data.get("username_guide_url", "")
+        if guide_url:
+            options["reply_markup"] = username_guide_keyboard(guide_url)
+        return NO_USERNAME, options
     directory = context.application.bot_data["directory"]
     try:
         if points:
@@ -330,9 +362,13 @@ async def _lookup_reply(
                     parse_mode=ParseMode.HTML,
                     link_preview_options=LinkPreviewOptions(is_disabled=True),
                 )
-            return text, options
-        result = await directory.lookup(user.username)
-        return reply_for(result, buttons=kind == "private"), options
+        else:
+            result = await directory.lookup(user.username)
+            text = reply_for(result, buttons=kind == "private")
+        username_change_url = context.application.bot_data.get("username_change_url", "")
+        if isinstance(result, NotRegistered) and username_change_url:
+            options["reply_markup"] = username_change_keyboard(username_change_url)
+        return text, options
     except SourceUnavailable:
         return TRY_LATER, options
     except Exception as exc:  # never fall through to "not registered" on a fault

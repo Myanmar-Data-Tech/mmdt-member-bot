@@ -34,6 +34,8 @@ jobs:
       SHEET_GID: ${{ vars.SHEET_GID }}
       ALLOWED_GROUP_IDS: ${{ vars.ALLOWED_GROUP_IDS }}
       EVENTS_URL: ${{ vars.EVENTS_URL }}
+      USERNAME_CHANGE_URL: ${{ vars.USERNAME_CHANGE_URL }}
+      USERNAME_GUIDE_URL: ${{ vars.USERNAME_GUIDE_URL }}
       PROFILE_LOOKUP_URL: ${{ vars.PROFILE_LOOKUP_URL }}
       WALKING_STEPS_URL: ${{ vars.WALKING_STEPS_URL }}
       TOKEN_SECRET_VERSION: ${{ vars.TOKEN_SECRET_VERSION || '1' }}
@@ -50,7 +52,7 @@ jobs:
         # The deploy uses @ as the separator, so an @ in a value would start a new environment
         # variable on the service instead of failing. Names only in the log, never the values.
         run: |
-          for name in PROFILE_LOOKUP_URL WALKING_STEPS_URL; do
+          for name in USERNAME_CHANGE_URL USERNAME_GUIDE_URL PROFILE_LOOKUP_URL WALKING_STEPS_URL; do
             value="${!name}"
             if [ -z "${value// }" ]; then
               continue
@@ -84,11 +86,16 @@ jobs:
         run: |
           # "^@^" makes @ the separator, so values may contain commas (but not @).
           # --set-env-vars replaces every variable on the service, so each one the bot
-          # reads must be listed here. EVENTS_URL, PROFILE_LOOKUP_URL and WALKING_STEPS_URL are
-          # optional: each is omitted when its variable is unset.
+          # reads must be listed here. Optional URLs are omitted when their variable is unset.
           ENV_VARS="^@^SHEET_ID=${SHEET_ID}@SHEET_GID=${SHEET_GID}@ALLOWED_GROUP_IDS=${ALLOWED_GROUP_IDS}"
           if [ -n "${EVENTS_URL// }" ]; then
             ENV_VARS="${ENV_VARS}@EVENTS_URL=${EVENTS_URL}"
+          fi
+          if [ -n "${USERNAME_CHANGE_URL// }" ]; then
+            ENV_VARS="${ENV_VARS}@USERNAME_CHANGE_URL=${USERNAME_CHANGE_URL}"
+          fi
+          if [ -n "${USERNAME_GUIDE_URL// }" ]; then
+            ENV_VARS="${ENV_VARS}@USERNAME_GUIDE_URL=${USERNAME_GUIDE_URL}"
           fi
           if [ -n "${PROFILE_LOOKUP_URL// }" ]; then
             ENV_VARS="${ENV_VARS}@PROFILE_LOOKUP_URL=${PROFILE_LOOKUP_URL}"

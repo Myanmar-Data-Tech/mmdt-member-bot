@@ -6,8 +6,9 @@ import pytest
 from telegram import Chat, InaccessibleMessage, Update
 
 import handlers
-from handlers import (CANNOT_CONFIRM, EXPIRY_CALLBACK, NOT_REGISTERED, TRY_LATER,
-                      expiry_callback, reply_for)
+from handlers import (CANNOT_CONFIRM, EXPIRY_CALLBACK, NO_USERNAME, NOT_REGISTERED, TRY_LATER,
+                      USERNAME_CHANGE_BUTTON_TEXT, USERNAME_GUIDE_BUTTON_TEXT, expiry_callback,
+                      reply_for)
 from sheets import (Ambiguous, Found, MemberDirectory, NoDate, NotRegistered,
                     SheetsClient, SourceUnavailable)
 from tests.fakes import ALICE_EXPIRY_TEXT, FAKE_PRIVATE_VALUES, GID, FakeSheetsSession
@@ -32,9 +33,18 @@ def make_update(username="alice_fake", data=EXPIRY_CALLBACK, chat_type="private"
 GROUP = -1001
 
 
-def make_context(directory):
+def make_context(
+    directory,
+    username_change_url="",
+    username_guide_url="",
+):
     ctx = Mock()
-    ctx.application.bot_data = {"directory": directory, "allowed_groups": frozenset({GROUP})}
+    ctx.application.bot_data = {
+        "directory": directory,
+        "allowed_groups": frozenset({GROUP}),
+        "username_change_url": username_change_url,
+        "username_guide_url": username_guide_url,
+    }
     return ctx
 
 
@@ -43,18 +53,35 @@ def fake_directory():
     return MemberDirectory(client)
 
 
-def run(update, directory):
-    asyncio.run(expiry_callback(update, make_context(directory)))
+def run(
+    update,
+    directory,
+    username_change_url="",
+    username_guide_url="",
+):
+    asyncio.run(
+        expiry_callback(
+            update,
+            make_context(directory, username_change_url, username_guide_url),
+        )
+    )
 
 
 def sent_text(query):
     return query.edit_message_text.call_args[0][0]
 
 
+def sent_markup(query, private=True):
+    call = query.edit_message_text.call_args if private else query.message.reply_text.call_args
+    return call.kwargs["reply_markup"]
+
+
 def test_reply_contains_only_the_date():
     update, query = make_update()
     run(update, fake_directory())
     assert sent_text(query) == ALICE_EXPIRY_TEXT
+
+
     text = sent_text(query)
     for private in FAKE_PRIVATE_VALUES + ["alice_fake", "active", "2026_04", "01-Nov-2025"]:
         assert private not in text
@@ -70,7 +97,7 @@ def test_user_without_telegram_username_gets_not_registered():
     update, query = make_update(username=None)
     directory = Mock()
     run(update, directory)
-    assert sent_text(query) == NOT_REGISTERED
+    assert sent_text(query) == NO_USERNAME
     directory.lookup.assert_not_called()
 
 
@@ -204,3 +231,55 @@ def test_slash_date_and_numeric_cells_end_to_end():
     update, query = make_update(username="serial_fake")
     run(update, fake_directory())
     assert sent_text(query) == ALICE_EXPIRY_TEXT
+
+def test_not_registered_shows_username_change_button_when_configured():
+    form_url = "https://docs.google.com/forms/d/e/test-form/viewform"
+    update, query = make_update(username="nobody_here")
+    run(update, fake_directory(), username_change_url=form_url)
+    assert sent_text(query) == NOT_REGISTERED
+    button = sent_markup(query).inline_keyboard[0][0]
+    assert button.text == USERNAME_CHANGE_BUTTON_TEXT
+    assert button.url == form_url
+    assert button.callback_data is None
+
+
+def test_not_registered_without_url_keeps_default_keyboard():
+    update, query = make_update(username="nobody_here")
+    run(update, fake_directory(), username_change_url="")
+    assert sent_text(query) == NOT_REGISTERED
+    assert sent_markup(query) == handlers.keyboard()
+
+
+def test_not_registered_in_registered_group_shows_username_change_button():
+    form_url = "https://docs.google.com/forms/d/e/test-form/viewform"
+    update, query = make_update(username="nobody_here", chat_type="supergroup")
+    run(update, fake_directory(), username_change_url=form_url)
+    assert query.message.reply_text.call_args[0][0] == NOT_REGISTERED
+    button = sent_markup(query, private=False).inline_keyboard[0][0]
+    assert button.text == USERNAME_CHANGE_BUTTON_TEXT
+    assert button.url == form_url
+
+
+def test_missing_username_without_guide_url_keeps_default_keyboard_and_never_shows_form():
+    form_url = "https://docs.google.com/forms/d/e/test-form/viewform"
+    update, query = make_update(username=None)
+    directory = Mock()
+    run(update, directory, username_change_url=form_url, username_guide_url="")
+    assert sent_text(query) == NO_USERNAME
+    directory.lookup.assert_not_called()
+    assert sent_markup(query) == handlers.keyboard()
+
+
+def test_missing_username_shows_configured_guide_button_not_form_button():
+    form_url = "https://docs.google.com/forms/d/e/test-form/viewform"
+    custom_guide = "https://guide.example.test/telegram"
+    update, query = make_update(username=None)
+    directory = Mock()
+    run(update, directory, username_change_url=form_url, username_guide_url=custom_guide)
+    assert sent_text(query) == NO_USERNAME
+    directory.lookup.assert_not_called()
+    button = sent_markup(query).inline_keyboard[0][0]
+    assert button.text == USERNAME_GUIDE_BUTTON_TEXT
+    assert button.url == custom_guide
+    assert button.url != form_url
+    assert button.callback_data is None
