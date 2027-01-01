@@ -24,8 +24,9 @@ SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly"
 API = "https://sheets.googleapis.com/v4/spreadsheets"
 COL_USER = "tele_name"
 COL_EXPIRY = "expired_date"
+COL_JOINED = "joined_date"
 COL_POINTS = "mem_points"
-_WANTED = (COL_USER, COL_EXPIRY, COL_POINTS)
+_WANTED = (COL_USER, COL_EXPIRY, COL_JOINED, COL_POINTS)
 _RETRY_STATUS = {429, 500, 502, 503, 504}
 
 
@@ -40,7 +41,7 @@ class HeaderError(SourceUnavailable):
 @dataclass(frozen=True)
 class Found:
     expires: date
-
+    joined: date
 
 @dataclass(frozen=True)
 class NotRegistered:
@@ -246,13 +247,13 @@ class SheetsClient:
                 found[wanted] = hits[0]
         if missing:
             raise HeaderError("header problem for: " + ", ".join(missing))
-        return found[COL_USER], found[COL_EXPIRY], found[COL_POINTS]
+        return found[COL_USER], found[COL_EXPIRY], found[COL_JOINED], found[COL_POINTS]
 
     # -- snapshot ----------------------------------------------------------
     def fetch(self) -> dict[str, list[tuple[Optional[date], Optional[float]]]]:
-        """One batchGet: header row + the three needed columns.
+        """One batchGet: header row + the four needed columns.
 
-        Returns username -> [(expiry date, points)] with one entry per row.
+        Returns username -> [(expiry date, joined date, points)] with one entry per row.
 
         Any failure forgets the cached tab title and column positions, so a renamed tab
         or moved column is re-resolved by the next refresh instead of failing forever.
@@ -272,7 +273,7 @@ class SheetsClient:
             header = self._batch_get([f"{q}!1:1"])[0]
             self._cols = self._find_columns(header[0] if header else [])
         for _ in range(2):
-            header, users, expiries, points = self._batch_get(
+            header, users, expiries, joined, points = self._batch_get(
                 [f"{q}!1:1"] + [f"{q}!{column_letter(c)}:{column_letter(c)}" for c in self._cols]
             )
             now_cols = self._find_columns(header[0] if header else [])
@@ -283,15 +284,15 @@ class SheetsClient:
             raise SourceUnavailable("columns moved during refresh")
 
         def cell(rows: list[list[Any]], i: int) -> Any:
-            return rows[i][0] if i < len(rows) and rows[i] else ""
+            return rows[i][0] if i < len(rows) and rows[i] else "" 
 
-        snapshot: dict[str, list[tuple[Optional[date], Optional[float]]]] = {}
-        total = max(len(users), len(expiries), len(points))
+        snapshot: dict[str, list[tuple[Optional[date], Optional[date], Optional[float]]]] = {}
+        total = max(len(users), len(expiries), len(joined), len(points))
         for i in range(1, total):  # row 0 is the header
             key = normalize_username(cell(users, i))
             if key:
                 snapshot.setdefault(key, []).append(
-                    (parse_date(cell(expiries, i)), parse_points(cell(points, i)))
+                    (parse_date(cell(expiries, i)), parse_date(cell(joined, i)), parse_points(cell(points, i)))
                 )
         if not snapshot:
             raise SourceUnavailable("sheet has no member rows")

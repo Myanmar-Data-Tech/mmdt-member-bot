@@ -10,6 +10,7 @@ from sheets import Found
 from tests.fakes import ALICE_EXPIRY_TEXT
 
 TODAY = date(2026, 12, 28)
+JOINED = date(2025, 12, 28)
 GROUP = -1001
 # /points comes early in the line: further along, phones can wrap it after the slash.
 GROUP_TIP = (
@@ -25,23 +26,23 @@ TIPS = [(False, GROUP_TIP), (True, BUTTON_TIP)]
 
 def ending_soon_context():
     ctx = Mock()
-    directory = Mock(lookup=AsyncMock(return_value=Found(date(2027, 1, 9))))
+    directory = Mock(lookup=AsyncMock(return_value=Found(date(2027, 1, 9), JOINED)))
     ctx.application.bot_data = {"directory": directory, "allowed_groups": frozenset({GROUP})}
     return ctx
 
 
 def test_active_membership_shows_the_date_and_days_left():
-    assert reply_for(Found(date(2027, 4, 30)), TODAY) == (
+    assert reply_for(Found(date(2027, 4, 30), JOINED), TODAY) == (
         "📅 သင့်ရဲ့ MMDT Membership\n\n"
-        "✅ 30-Apr-2027 အထိ သက်တမ်းရှိပါတယ်။\n"
-        "⏳ 123 ရက် ကျန်ပါသေးတယ်ဗျာ။"
+        "✅ သက်တမ်း 365 ရက် ရှိပါတယ်။\n"
+        "⏳ လက်ကျန် 123 ရက် (30-Apr-2027) ကျန်ပါသေးတယ်ဗျာ။"
     )
 
 
 @pytest.mark.parametrize("buttons, tip", TIPS)
 @pytest.mark.parametrize("expires, days", [(date(2026, 12, 29), 1), (date(2027, 1, 27), 30)])
 def test_membership_ending_soon_says_where_to_see_points(expires, days, buttons, tip):
-    assert reply_for(Found(expires), TODAY, buttons) == (
+    assert reply_for(Found(expires, JOINED), TODAY, buttons) == (
         "📅 သင့်ရဲ့ MMDT Membership\n\n"
         f"⚠️ {expires:%d-%b-%Y} အထိပဲ သက်တမ်းရှိပါတော့တယ်။\n"
         f"⏳ {days} ရက်ပဲ ကျန်ပါတော့တယ်။\n\n"
@@ -50,12 +51,12 @@ def test_membership_ending_soon_says_where_to_see_points(expires, days, buttons,
 
 
 def test_31_days_left_is_not_ending_soon():
-    assert "/points" not in reply_for(Found(date(2027, 1, 28)), TODAY)
+    assert "/points" not in reply_for(Found(date(2027, 1, 28), JOINED), TODAY)
 
 
 @pytest.mark.parametrize("buttons, tip", TIPS)
 def test_last_day_says_it_ends_today(buttons, tip):
-    assert reply_for(Found(TODAY), TODAY, buttons) == (
+    assert reply_for(Found(TODAY, JOINED), TODAY, buttons) == (
         "📅 သင့်ရဲ့ MMDT Membership\n\n"
         "⚠️ ဒီနေ့ (28-Dec-2026) သက်တမ်းကုန်ပါမယ်။\n\n"
         + tip
@@ -64,7 +65,7 @@ def test_last_day_says_it_ends_today(buttons, tip):
 
 @pytest.mark.parametrize("expires", [date(2026, 12, 27), date(2025, 3, 10)])
 def test_expired_membership_points_to_the_admin_team(expires):
-    assert reply_for(Found(expires), TODAY) == (
+    assert reply_for(Found(expires, JOINED), TODAY) == (
         "📅 သင့်ရဲ့ MMDT Membership\n\n"
         f"❌ {expires:%d-%b-%Y} မှာ သက်တမ်းကုန်သွားပါပြီ။\n\n"
         "သက်တမ်းတိုးချင်ရင် Admin Team ကိုဆက်သွယ်ပေးပါဗျာ။"
@@ -81,7 +82,7 @@ def test_today_is_the_myanmar_day_not_the_server_day(utc_hour, utc_minute, expec
 
 
 def test_reply_uses_the_myanmar_day_by_default():
-    assert reply_for(Found(date(2027, 4, 30))) == ALICE_EXPIRY_TEXT
+    assert reply_for(Found(date(2027, 4, 30), date(2025, 11, 1))) == ALICE_EXPIRY_TEXT
 
 
 @pytest.mark.parametrize("chat_type, chat_id, has_buttons, tip", [
