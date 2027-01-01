@@ -116,7 +116,8 @@ def test_only_the_exact_constant_callback_is_routed():
     from telegram.ext import Application, CallbackQueryHandler
     app = Application.builder().token("1:fake").updater(None).build()
     handlers.register(app)
-    cb = [h for h in app.handlers[0] if isinstance(h, CallbackQueryHandler)]
+    cb = [h for h in app.handlers[0] if isinstance(h, CallbackQueryHandler)
+          and h.callback.__module__ == "handlers"]  # companions has its own tests
     assert len(cb) == 2
     by_callback = {h.callback.__name__: h.pattern for h in cb}
     for name, constant in (("expiry_callback", EXPIRY_CALLBACK),

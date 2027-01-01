@@ -9,6 +9,8 @@ Two actions, in a direct message or in a registered private group:
 - **My expiry** (`/expiry`): shows the member's own membership expiry date and the days left, counted by the Myanmar date. In the last 30 days the reply also points to `/points`; after the expiry date it points to the admin team.
 - **My MMDT point** (`/points`): shows the member's balance and a progress bar toward the 20-point renewal goal. Below the goal, the reply suggests ways to earn the remaining points. While the membership is still valid, it also shows a **pace**: how often to attend an event to reach the goal before the membership expires, for example "1 event every 2 weeks" or "2 events a week", with the weeks left above it (see [Points pace](#points-pace)). The message ends with a link to MMDT Events. In a direct message, the My expiry and My MMDT point buttons stay available below the reply.
 
+
+`/companion` is a five-question quiz that reveals the member's Bitling. Private chats only; then sends a picture at the growth stage for the member's own `mem_points` (Seed 0, Sprout 5, Grow 10, Bloom 20). It stores nothing.
 `/help` shows a short guide to the commands and when to contact the admin team. It works in the same chats, never reads the sheet, and anyone there can use it, even if they are not in the sheet. In a direct message, an unknown command such as `/point` gets the same guide; in groups the bot ignores it, because it may be meant for another bot.
 
 For member data, the bot only ever replies with the asker's own `expired_date` or `mem_points`, never a name, email or status. A username that is not in the sheet gets a "not registered" message.
